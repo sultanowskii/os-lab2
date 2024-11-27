@@ -18,7 +18,14 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
+    exe.linkLibC();
     b.installArtifact(exe);
+
+    // schizophrenia
+    // thanks to https://ziggit.dev/t/what-happened-to-addmodule/2908/3
+    exe.root_module.addImport("clock_cache", b.createModule(.{
+        .root_source_file = b.path("src/lib/clock_cache.zig"),
+    }));
 
     const run_cmd = b.addRunArtifact(exe);
     run_cmd.step.dependOn(b.getInstallStep());
