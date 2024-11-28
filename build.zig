@@ -6,10 +6,11 @@ pub fn build(b: *std.Build) void {
 
     const lib = b.addStaticLibrary(.{
         .name = "os-lab2",
-        .root_source_file = b.path("src/lib/root.zig"),
+        .root_source_file = b.path("src/lib/dio.zig"),
         .target = target,
         .optimize = optimize,
     });
+    lib.linkLibC();
     b.installArtifact(lib);
 
     const exe = b.addExecutable(.{
@@ -21,10 +22,19 @@ pub fn build(b: *std.Build) void {
     exe.linkLibC();
     b.installArtifact(exe);
 
+    const playground = b.addExecutable(.{
+        .name = "playground",
+        .root_source_file = b.path("src/playground/main.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    playground.linkLibC();
+    b.installArtifact(playground);
+
     // schizophrenia
     // thanks to https://ziggit.dev/t/what-happened-to-addmodule/2908/3
-    exe.root_module.addImport("clock_cache", b.createModule(.{
-        .root_source_file = b.path("src/lib/clock_cache.zig"),
+    exe.root_module.addImport("dio", b.createModule(.{
+        .root_source_file = b.path("src/lib/dio.zig"),
     }));
 
     const run_cmd = b.addRunArtifact(exe);

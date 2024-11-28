@@ -1,3 +1,3 @@
 comptime {
-    _ = @import("lib/example_test.zig");
+    _ = @import("example/example_test.zig");
 }
