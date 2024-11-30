@@ -145,7 +145,7 @@ pub export fn lab2_write(fd: i32, buf: [*]const u8, count: size_t) ssize_t {
             return -2;
         } orelse break;
 
-        _ = string.memcpy(frame.data.ptr + start_offset_in_frame, buf_ptr, to_copy);
+        frame.write(buf_ptr, start_offset_in_frame, to_copy);
 
         left_to_write -= to_copy;
         cached_file.cursor += to_copy;

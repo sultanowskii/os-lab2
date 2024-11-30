@@ -23,15 +23,23 @@ pub const Frame = struct {
     data: []u8,
     content_size: usize,
 
-    fn init(allocator: std.mem.Allocator) !Frame {
-        return .{
-            .data = try allocator.alignedAlloc(u8, PAGE_SIZE, PAGE_SIZE),
-            .content_size = 0,
-        };
+    fn init(allocator: std.mem.Allocator) !*Frame {
+        var frame = try allocator.create(Frame);
+        frame.data = try allocator.alignedAlloc(u8, PAGE_SIZE, PAGE_SIZE);
+        frame.content_size = 0;
+        return frame;
     }
 
-    fn deinit(self: Frame, allocator: std.mem.Allocator) void {
+    fn deinit(self: *Frame, allocator: std.mem.Allocator) void {
         allocator.free(self.data);
+        allocator.destroy(self);
+    }
+
+    pub fn write(self: *Frame, src: [*]const u8, offset: usize, count: usize) void {
+        for (0..count) |i| {
+            self.data[i + offset] = src[i];
+        }
+        self.content_size = @max(self.content_size, offset + count);
     }
 };
 
@@ -40,7 +48,7 @@ const FrameInfo = struct {
     dirty: bool,
     pin_count: usize,
     chance: bool,
-    frame: ?Frame,
+    frame: ?*Frame,
 
     fn print(self: FrameInfo, out: std.io.AnyWriter) !void {
         try out.print(
@@ -142,7 +150,7 @@ pub const ClockCache = struct {
         }
     }
 
-    fn write_to_disk(self: *ClockCache, page_id: usize, frame: Frame) !isize {
+    fn write_to_disk(self: *ClockCache, page_id: usize, frame: *Frame) !isize {
         try self.move_cursor_to_page(page_id);
 
         // TODO: handle frame.content_size
@@ -173,14 +181,14 @@ pub const ClockCache = struct {
         return result;
     }
 
-    pub fn get_page(self: *ClockCache, page_id: usize) !?Frame {
+    pub fn get_page(self: *ClockCache, page_id: usize) !?*Frame {
         if (find_frame_id_by_page_id(self, page_id)) |frame_id| {
             const frame_info = &self.frame_infos[frame_id];
             frame_info.pin_count += 1;
             return frame_info.frame;
         }
 
-        var result: ?Frame = null;
+        var result: ?*Frame = null;
 
         while (result == null) {
             var current = &self.frame_infos[self.clock_hand];
