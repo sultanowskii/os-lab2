@@ -41,6 +41,12 @@ pub const Frame = struct {
         }
         self.content_size = @max(self.content_size, offset + count);
     }
+
+    pub fn read(self: *Frame, dest: [*]u8, offset: usize, count: usize) void {
+        for (0..count) |i| {
+            dest[i] = self.data[i + offset];
+        }
+    }
 };
 
 const FrameInfo = struct {
@@ -153,8 +159,6 @@ pub const ClockCache = struct {
     fn write_to_disk(self: *ClockCache, page_id: usize, frame: *Frame) !isize {
         try self.move_cursor_to_page(page_id);
 
-        // TODO: handle frame.content_size
-
         const result = unistd.write(self.fd, frame.data.ptr, PAGE_SIZE);
         if (result == -1) {
             return SyscallError.Write;
@@ -195,10 +199,8 @@ pub const ClockCache = struct {
 
             if (current.pin_count == 0 and !current.chance) {
                 if (current.dirty) {
-                    // TODO: handle error
                     _ = try self.write_to_disk(current.page_id, current.frame.?);
                 }
-                // TODO: handle error
                 if (current.frame == null) {
                     current.frame = try Frame.init(self.allocator);
                 }

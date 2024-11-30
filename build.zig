@@ -58,6 +58,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
+    tests.linkLibC();
     const run_tests = b.addRunArtifact(tests);
     test_step.dependOn(&run_tests.step);
 }

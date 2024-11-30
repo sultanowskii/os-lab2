@@ -108,11 +108,17 @@ pub export fn lab2_read(fd: c_int, buf: [*]u8, count: size_t) ssize_t {
         } orelse break;
 
         const start_offset_in_frame = cached_file.cursor % caching.PAGE_SIZE;
-        const max_fit_in_current_frame = frame.content_size - start_offset_in_frame;
+        if (frame.content_size < start_offset_in_frame) {
+            break;
+        }
 
+        const max_fit_in_current_frame = frame.content_size - start_offset_in_frame;
         const to_copy = @min(left_to_read, max_fit_in_current_frame);
 
-        _ = string.memcpy(buf_ptr, frame.data.ptr + start_offset_in_frame, to_copy);
+        frame.read(buf_ptr, start_offset_in_frame, to_copy);
+        cached_file.cache.release_page(page_id) catch {
+            return -1;
+        };
 
         left_to_read -= to_copy;
         cached_file.cursor += to_copy;
@@ -147,6 +153,10 @@ pub export fn lab2_write(fd: c_int, buf: [*]const u8, count: size_t) ssize_t {
         } orelse break;
 
         frame.write(buf_ptr, start_offset_in_frame, to_copy);
+
+        cached_file.cache.release_page(page_id) catch {
+            return -1;
+        };
 
         left_to_write -= to_copy;
         cached_file.cursor += to_copy;

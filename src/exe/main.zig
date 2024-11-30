@@ -5,7 +5,7 @@ pub fn main() !void {
     const stdout = std.io.getStdOut().writer().any();
     var data: [1024]u8 = undefined;
 
-    const file = try dio.open("file.txt");
+    const file = try dio.open("sample.txt");
     try stdout.print("open() returned {d}\n", .{file});
 
     const to_read = 12;
