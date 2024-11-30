@@ -39,6 +39,7 @@ fn toCStr(s: []const u8) ![:0]u8 {
 
 pub fn open(file: []const u8) !i32 {
     const c_path = try toCStr(file);
+    defer allocator.free(c_path);
     return lab2_open(c_path.ptr);
 }
 
