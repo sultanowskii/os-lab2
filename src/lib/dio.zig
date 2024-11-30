@@ -154,6 +154,10 @@ pub export fn lab2_write(fd: c_int, buf: [*]const u8, count: size_t) ssize_t {
 
         frame.write(buf_ptr, start_offset_in_frame, to_copy);
 
+        cached_file.cache.mark_dirty(page_id) catch {
+            return -1;
+        };
+
         cached_file.cache.release_page(page_id) catch {
             return -1;
         };
