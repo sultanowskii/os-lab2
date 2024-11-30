@@ -4,8 +4,8 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    const lib = b.addStaticLibrary(.{
-        .name = "os-lab2",
+    const lib = b.addSharedLibrary(.{
+        .name = "dio",
         .root_source_file = b.path("src/lib/dio.zig"),
         .target = target,
         .optimize = optimize,
@@ -20,6 +20,13 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     exe.linkLibC();
+
+    // schizophrenia
+    // thanks to https://ziggit.dev/t/what-happened-to-addmodule/2908/3
+    exe.root_module.addImport("dio", b.createModule(.{
+        .root_source_file = b.path("src/lib/dio.zig"),
+    }));
+
     b.installArtifact(exe);
 
     const playground = b.addExecutable(.{
@@ -30,12 +37,6 @@ pub fn build(b: *std.Build) void {
     });
     playground.linkLibC();
     b.installArtifact(playground);
-
-    // schizophrenia
-    // thanks to https://ziggit.dev/t/what-happened-to-addmodule/2908/3
-    exe.root_module.addImport("dio", b.createModule(.{
-        .root_source_file = b.path("src/lib/dio.zig"),
-    }));
 
     const run_cmd = b.addRunArtifact(exe);
     run_cmd.step.dependOn(b.getInstallStep());

@@ -1,9 +1,7 @@
 const std = @import("std");
 
-// TODO: i32 is just for example purpose
 pub const Frame = i32;
 
-// TODO: remove
 pub var DISK = [_]i32{ 10, 66, 420, 360, 1337, 431, 911, 123, 456, 0, 9000 };
 
 pub fn read_from_disk(page_id: usize) i32 {
@@ -21,7 +19,6 @@ pub fn print_disk(out: std.io.AnyWriter) !void {
     }
     try out.print("\n", .{});
 }
-// =============
 
 pub const FrameInfo = struct {
     page_id: usize,
@@ -60,12 +57,10 @@ pub const ClockCache = struct {
             cache.frame_infos[i].chance = false;
         }
 
-        // === TODO: tmp impl ===
         cache.frames = try allocator.alloc(*Frame, size);
         for (0..size) |i| {
             cache.frames[i] = try allocator.create(Frame);
         }
-        // ======================
 
         return cache;
     }
@@ -73,12 +68,10 @@ pub const ClockCache = struct {
     pub fn deinit(self: *ClockCache) void {
         self.allocator.free(self.frame_infos);
 
-        // === TODO: tmp impl ===
         for (self.frames) |frame| {
             self.allocator.destroy(frame);
         }
         self.allocator.free(self.frames);
-        // ======================
 
         self.allocator.destroy(self);
     }
@@ -132,10 +125,8 @@ pub const ClockCache = struct {
 
             if (current.pin_count == 0 and !current.chance) {
                 if (current.dirty) {
-                    // TODO: write to disk
                     write_to_disk(page_id, self.frames[self.clock_hand].*);
                 }
-                // TODO: read from disk
                 self.frames[self.clock_hand].* = read_from_disk(page_id);
 
                 current.page_id = page_id;
@@ -145,7 +136,7 @@ pub const ClockCache = struct {
 
                 result = self.frames[self.clock_hand];
             } else if (current.pin_count == 0 and current.chance) {
-                self.frame_infos[self.clock_hand].chance = false;
+                current.chance = false;
             }
 
             self.clock_hand = (self.clock_hand + 1) % self.size;

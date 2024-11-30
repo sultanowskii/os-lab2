@@ -52,3 +52,5 @@ vgcore.*
 
 # Python
 .venv/
+
+.vscode/
