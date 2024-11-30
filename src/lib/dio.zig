@@ -54,10 +54,10 @@ pub export fn lab2_open(path: [*:0]const u8) c_int {
     }
 
     const cache = caching.ClockCache.init(allocator, CACHE_SIZE, fd) catch {
-        return -2;
+        return -1;
     };
     const cached_file = files.CachedFile.init(allocator, cache) catch {
-        return -2;
+        return -1;
     };
 
     setCachedFile(fd, cached_file);
@@ -72,7 +72,7 @@ pub export fn lab2_close(fd: c_int) c_int {
     const cached_file = getCachedFile(fd) orelse return 0;
 
     cached_file.cache.flush() catch {
-        return -2;
+        return -1;
     };
 
     cached_file.cache.deinit();
@@ -104,7 +104,7 @@ pub export fn lab2_read(fd: c_int, buf: [*]u8, count: size_t) ssize_t {
     while (left_to_read > 0) {
         const page_id = cached_file.cursor / caching.PAGE_SIZE;
         const frame = cached_file.cache.get_page(page_id) catch {
-            return -2;
+            return -1;
         } orelse break;
 
         const start_offset_in_frame = cached_file.cursor % caching.PAGE_SIZE;
@@ -130,7 +130,7 @@ pub fn write(fd: i32, buf: []const u8, count: usize) isize {
     return lab2_write(fd, buf.ptr, count);
 }
 
-pub export fn lab2_write(fd: i32, buf: [*]const u8, count: size_t) ssize_t {
+pub export fn lab2_write(fd: c_int, buf: [*]const u8, count: size_t) ssize_t {
     const cached_file = getCachedFile(fd) orelse return -1;
 
     var left_to_write = count;
@@ -143,7 +143,7 @@ pub export fn lab2_write(fd: i32, buf: [*]const u8, count: size_t) ssize_t {
         const to_copy = @min(left_to_write, max_fit_in_current_frame);
 
         const frame = cached_file.cache.get_page(page_id) catch {
-            return -2;
+            return -1;
         } orelse break;
 
         frame.write(buf_ptr, start_offset_in_frame, to_copy);
@@ -154,4 +154,18 @@ pub export fn lab2_write(fd: i32, buf: [*]const u8, count: size_t) ssize_t {
     }
 
     return @intCast(count - left_to_write);
+}
+
+pub fn fsync(fd: i32) i32 {
+    return lab2_fsync(fd);
+}
+
+pub export fn lab2_fsync(fd: c_int) c_int {
+    const cached_file = getCachedFile(fd) orelse return -1;
+
+    cached_file.cache.fsync() catch {
+        return -1;
+    };
+
+    return 0;
 }

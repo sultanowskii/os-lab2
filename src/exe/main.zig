@@ -13,6 +13,9 @@ pub fn main() !void {
     const read_result = dio.read(file, data[0..], to_read);
     try stdout.print("read(12) returned {d}\n", .{read_result});
 
+    const fsync_result = dio.fsync(file);
+    try stdout.print("fsync() returned {d}\n", .{fsync_result});
+
     try stdout.print("data: '{s}'\n", .{data[0..to_read]});
 
     const lseek_result = dio.lab2_lseek(file, 0);

@@ -227,7 +227,20 @@ pub const ClockCache = struct {
                 continue;
             }
             if (frame_info.frame) |frame| {
-                _ = try write_to_disk(self, frame_info.page_id, frame);
+                _ = try self.write_to_disk(frame_info.page_id, frame);
+            }
+        }
+    }
+
+    pub fn fsync(self: *ClockCache) !void {
+        for (self.frame_infos, 0..) |frame_info, i| {
+            if (!frame_info.isInitialized()) {
+                continue;
+            }
+            if (frame_info.frame) |frame| {
+                const read_result = try self.read_from_disk(frame_info.page_id, frame.data);
+                frame.content_size = @intCast(read_result);
+                self.frame_infos[i].dirty = false;
             }
         }
     }
