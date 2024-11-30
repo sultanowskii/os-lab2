@@ -33,8 +33,4 @@ jobs:
       - uses: mlugg/setup-zig@v1
         with:
           version: 0.13.0
-      - run: bash scripts/test.bash
-      - run: zig build
-        working-directory: ./bench
       - run: zig build test
-        working-directory: ./bench
