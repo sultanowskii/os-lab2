@@ -84,6 +84,7 @@ pub const ClockCache = struct {
     frame_infos: []FrameInfo,
     allocator: std.mem.Allocator,
     fd: i32,
+    cursor: usize,
 
     pub fn init(allocator: std.mem.Allocator, size: usize, fd: i32) !*ClockCache {
         var cache = try allocator.create(ClockCache);
@@ -93,6 +94,7 @@ pub const ClockCache = struct {
         cache.size = size;
         cache.clock_hand = 0;
         cache.fd = fd;
+        cache.cursor = 0;
 
         cache.frame_infos = try allocator.alloc(FrameInfo, size);
         for (0..size) |i| {
@@ -150,10 +152,16 @@ pub const ClockCache = struct {
     }
 
     fn move_cursor_to_page(self: *ClockCache, page_id: usize) !void {
-        const offset: isize = @intCast(PAGE_SIZE * page_id);
-        if (unistd.lseek(self.fd, offset, unistd.SEEK_SET) == -1) {
+        const offset = PAGE_SIZE * page_id;
+        if (self.cursor == offset) {
+            return;
+        }
+
+        const c_offset: isize = @intCast(offset);
+        if (unistd.lseek(self.fd, c_offset, unistd.SEEK_SET) == -1) {
             return SyscallError.LSeek;
         }
+        self.cursor = offset;
     }
 
     fn write_to_disk(self: *ClockCache, page_id: usize, frame: *Frame) !isize {
@@ -163,6 +171,7 @@ pub const ClockCache = struct {
         if (result == -1) {
             return SyscallError.Write;
         }
+        self.cursor += @intCast(result);
 
         // It should only happen at the end of the file
         if (frame.content_size < PAGE_SIZE) {
@@ -182,6 +191,7 @@ pub const ClockCache = struct {
         if (result == -1) {
             return SyscallError.Read;
         }
+        self.cursor += @intCast(result);
         return result;
     }
 
@@ -226,6 +236,9 @@ pub const ClockCache = struct {
     pub fn flush(self: *ClockCache) !void {
         for (self.frame_infos) |frame_info| {
             if (!frame_info.isInitialized()) {
+                continue;
+            }
+            if (!frame_info.dirty) {
                 continue;
             }
             if (frame_info.frame) |frame| {

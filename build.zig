@@ -29,15 +29,6 @@ pub fn build(b: *std.Build) void {
 
     b.installArtifact(exe);
 
-    const playground = b.addExecutable(.{
-        .name = "playground",
-        .root_source_file = b.path("src/playground/main.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    playground.linkLibC();
-    b.installArtifact(playground);
-
     const run_cmd = b.addRunArtifact(exe);
     run_cmd.step.dependOn(b.getInstallStep());
 
