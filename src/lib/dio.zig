@@ -193,7 +193,7 @@ pub const FAdvice = enum {
     DontNeed,
     NoReuse,
 
-    fn toFnctl(self: FAdvice) c_int {
+    fn toFcntl(self: FAdvice) c_int {
         return switch (self) {
             FAdvice.Normal => fcntl.POSIX_FADV_NORMAL,
             FAdvice.Sequential => fcntl.POSIX_FADV_SEQUENTIAL,
@@ -203,10 +203,21 @@ pub const FAdvice = enum {
             FAdvice.NoReuse => fcntl.POSIX_FADV_NOREUSE,
         };
     }
+
+    fn fromFcntl(v: c_int) FAdvice {
+        return switch (v) {
+            fcntl.POSIX_FADV_NORMAL => FAdvice.Normal,
+            fcntl.POSIX_FADV_SEQUENTIAL => FAdvice.Sequential,
+            fcntl.POSIX_FADV_RANDOM => FAdvice.Random,
+            fcntl.POSIX_FADV_WILLNEED => FAdvice.Willneed,
+            fcntl.POSIX_FADV_DONTNEED => FAdvice.DontNeed,
+            fcntl.POSIX_FADV_NOREUSE => FAdvice.NoReuse,
+        };
+    }
 };
 
 pub fn fadvise(fd: i32, offset: isize, len: isize, advice: FAdvice) i32 {
-    return lab2_fadvise(fd, offset, len, advice.toFnctl());
+    return lab2_fadvise(fd, offset, len, advice.toFcntl());
 }
 
 pub export fn lab2_fadvise(fd: i32, offset: ssize_t, len: ssize_t, advice: c_int) c_int {
