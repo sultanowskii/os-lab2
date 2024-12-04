@@ -259,4 +259,18 @@ pub const ClockCache = struct {
             }
         }
     }
+
+    pub fn force_evict(self: *ClockCache, page_id: usize) !void {
+        if (find_frame_id_by_page_id(self, page_id)) |frame_id| {
+            var frameInfo = &self.frame_infos[frame_id];
+            if (frameInfo.dirty) {
+                _ = try self.write_to_disk(frameInfo.page_id, frameInfo.frame.?);
+            }
+            frameInfo.dirty = false;
+            frameInfo.chance = false;
+            frameInfo.pin_count = 0;
+            frameInfo.page_id = INVALID_PAGE_ID;
+            frameInfo.frame.?.content_size = 0;
+        }
+    }
 };

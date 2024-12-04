@@ -2,6 +2,7 @@
 const std = @import("std");
 const files = @import("files.zig");
 const caching = @import("caching.zig");
+const math = @import("math.zig");
 
 const fcntl = @cImport({
     @cDefine("_GNU_SOURCE", "");
@@ -180,6 +181,57 @@ pub export fn lab2_fsync(fd: c_int) c_int {
     cached_file.cache.fsync() catch {
         return -1;
     };
+
+    return 0;
+}
+
+pub const FadviseAdvice = enum {
+    Normal,
+    Sequential,
+    Random,
+    Willneed,
+    DontNeed,
+    NoReuse,
+
+    fn toFnctl(self: FadviseAdvice) c_int {
+        return switch (self) {
+            FadviseAdvice.Normal => fcntl.POSIX_FADV_NORMAL,
+            FadviseAdvice.Sequential => fcntl.POSIX_FADV_SEQUENTIAL,
+            FadviseAdvice.Random => fcntl.POSIX_FADV_RANDOM,
+            FadviseAdvice.Willneed => fcntl.POSIX_FADV_WILLNEED,
+            FadviseAdvice.DontNeed => fcntl.POSIX_FADV_DONTNEED,
+            FadviseAdvice.NoReuse => fcntl.POSIX_FADV_NOREUSE,
+        };
+    }
+};
+
+pub fn fadvise(fd: i32, offset: isize, len: isize, advice: FadviseAdvice) i32 {
+    return lab2_fadvise(fd, offset, len, advice.toFnctl());
+}
+
+pub fn lab2_fadvise(fd: i32, offset: ssize_t, len: ssize_t, advice: c_int) c_int {
+    if (offset < 0 or len < 0) {
+        return -1;
+    }
+
+    return switch (advice) {
+        fcntl.POSIX_FADV_DONTNEED => lab2_fadvise_dont_need(fd, offset, len),
+        else => -1,
+    };
+}
+
+fn lab2_fadvise_dont_need(fd: i32, offset: ssize_t, len: ssize_t) c_int {
+    const cached_file = getCachedFile(fd) orelse return -1;
+    const cache = cached_file.cache;
+
+    const first_page_id = math.roundUp(@intCast(offset), caching.PAGE_SIZE);
+    const last_page_id = math.roundDown(@intCast(offset + len), caching.PAGE_SIZE);
+
+    for (first_page_id..last_page_id) |page_id| {
+        cache.force_evict(page_id) catch {
+            return -1;
+        };
+    }
 
     return 0;
 }

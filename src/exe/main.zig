@@ -27,6 +27,9 @@ pub fn main() !void {
     const write_result = dio.lab2_write(file, text, to_write);
     try stdout.print("write('{s}') returned {d}\n", .{ text, write_result });
 
+    const fadvise_result = dio.fadvise(file, 0, 512, dio.FadviseAdvice.DontNeed);
+    try stdout.print("fadvise(0, 512, DONTNEED) = {d}\n", .{fadvise_result});
+
     const close_result = dio.close(file);
     try stdout.print("close() returned {d}\n", .{close_result});
 }
