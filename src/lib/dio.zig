@@ -104,7 +104,7 @@ pub export fn lab2_read(fd: c_int, buf: [*]u8, count: size_t) ssize_t {
 
     while (left_to_read > 0) {
         const page_id = cached_file.cursor / caching.PAGE_SIZE;
-        const frame = cached_file.cache.get_page(page_id) catch {
+        const frame = cached_file.cache.getPage(page_id) catch {
             return -1;
         } orelse break;
 
@@ -117,7 +117,7 @@ pub export fn lab2_read(fd: c_int, buf: [*]u8, count: size_t) ssize_t {
         const to_copy = @min(left_to_read, max_fit_in_current_frame);
 
         frame.read(buf_ptr, start_offset_in_frame, to_copy);
-        cached_file.cache.release_page(page_id) catch {
+        cached_file.cache.releasePage(page_id) catch {
             return -1;
         };
 
@@ -149,17 +149,17 @@ pub export fn lab2_write(fd: c_int, buf: [*]const u8, count: size_t) ssize_t {
         const max_fit_in_current_frame = caching.PAGE_SIZE - start_offset_in_frame;
         const to_copy = @min(left_to_write, max_fit_in_current_frame);
 
-        const frame = cached_file.cache.get_page(page_id) catch {
+        const frame = cached_file.cache.getPage(page_id) catch {
             return -1;
         } orelse break;
 
         frame.write(buf_ptr, start_offset_in_frame, to_copy);
 
-        cached_file.cache.mark_dirty(page_id) catch {
+        cached_file.cache.markDirty(page_id) catch {
             return -1;
         };
 
-        cached_file.cache.release_page(page_id) catch {
+        cached_file.cache.releasePage(page_id) catch {
             return -1;
         };
 
@@ -239,7 +239,7 @@ fn lab2_fadvise_dont_need(fd: i32, offset: ssize_t, len: ssize_t) c_int {
     const last_page_id = math.roundDown(@intCast(offset + len), caching.PAGE_SIZE);
 
     for (first_page_id..last_page_id) |page_id| {
-        cache.force_evict(page_id) catch {
+        cache.forceEvict(page_id) catch {
             return -1;
         };
     }
