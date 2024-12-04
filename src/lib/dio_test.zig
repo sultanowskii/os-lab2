@@ -52,8 +52,7 @@ test "empty file fsyncs into non-empty" {
         .data = new_content,
     });
 
-    const fsync_result = dio.fsync(fd);
-    try testing.expectEqual(0, fsync_result);
+    try dio.fsync(fd);
 
     const second_read_result = dio.read(fd, data[0..], new_content.len);
     const iNewContentLength: isize = @intCast(new_content.len);
@@ -61,8 +60,7 @@ test "empty file fsyncs into non-empty" {
 
     try testing.expectEqualDeep(new_content[0..new_content.len], data[0..new_content.len]);
 
-    const close_result = dio.close(fd);
-    try testing.expectEqual(0, close_result);
+    try dio.close(fd);
 }
 
 test "reads a large file" {
@@ -94,8 +92,7 @@ test "reads a large file" {
 
     try testing.expectEqualDeep(content[0..size], data[0..size]);
 
-    const close_result = dio.close(fd);
-    try testing.expectEqual(0, close_result);
+    try dio.close(fd);
 }
 
 test "writes a new file" {
@@ -120,8 +117,7 @@ test "writes a new file" {
     const write_result = dio.write(fd, data[0..], size);
     try testing.expectEqual(size, write_result);
 
-    const close_result = dio.close(fd);
-    try testing.expectEqual(0, close_result);
+    try dio.close(fd);
 
     var actualData: [size]u8 = undefined;
     _ = try tmpdir.dir.readFile(filepath, actualData[0..]);
@@ -156,8 +152,7 @@ test "writes to an empty file" {
     const write_result = dio.write(fd, data[0..], size);
     try testing.expectEqual(size, write_result);
 
-    const close_result = dio.close(fd);
-    try testing.expectEqual(0, close_result);
+    try dio.close(fd);
 
     var actualData: [size]u8 = undefined;
     _ = try tmpdir.dir.readFile(filepath, actualData[0..]);
@@ -193,8 +188,7 @@ test "writes a large file" {
     const write_result = dio.write(fd, data[0..], size);
     try testing.expectEqual(size, write_result);
 
-    const close_result = dio.close(fd);
-    try testing.expectEqual(0, close_result);
+    try dio.close(fd);
 
     var actualData: [size]u8 = undefined;
     _ = try tmpdir.dir.readFile(filepath, actualData[0..]);

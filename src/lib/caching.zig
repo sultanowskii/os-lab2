@@ -1,4 +1,5 @@
 const std = @import("std");
+const syscalls = @import("syscalls.zig");
 
 const unistd = @cImport({
     @cInclude("unistd.h");
@@ -10,13 +11,6 @@ const INVALID_PAGE_ID = std.math.maxInt(usize);
 pub const CacheError = error{
     PageNotInCache,
     InvalidFrameId,
-};
-
-pub const SyscallError = error{
-    LSeek,
-    Write,
-    Read,
-    FTruncate,
 };
 
 pub const Frame = struct {
@@ -159,7 +153,7 @@ pub const ClockCache = struct {
 
         const c_offset: isize = @intCast(offset);
         if (unistd.lseek(self.fd, c_offset, unistd.SEEK_SET) == -1) {
-            return SyscallError.LSeek;
+            return syscalls.SyscallError.LSeek;
         }
         self.cursor = offset;
     }
@@ -169,7 +163,7 @@ pub const ClockCache = struct {
 
         const result = unistd.write(self.fd, frame.data.ptr, PAGE_SIZE);
         if (result == -1) {
-            return SyscallError.Write;
+            return syscalls.SyscallError.Write;
         }
         self.cursor += @intCast(result);
 
@@ -177,7 +171,7 @@ pub const ClockCache = struct {
         if (frame.content_size < PAGE_SIZE) {
             const file_size = page_id * PAGE_SIZE + frame.content_size;
             if (unistd.ftruncate(self.fd, @intCast(file_size)) == -1) {
-                return SyscallError.FTruncate;
+                return syscalls.SyscallError.FTruncate;
             }
         }
 
@@ -189,7 +183,7 @@ pub const ClockCache = struct {
 
         const result = unistd.read(self.fd, dest.ptr, PAGE_SIZE);
         if (result == -1) {
-            return SyscallError.Read;
+            return syscalls.SyscallError.Read;
         }
         self.cursor += @intCast(result);
         return result;

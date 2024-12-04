@@ -6,7 +6,7 @@ pub fn build(b: *std.Build) void {
 
     const lib = b.addSharedLibrary(.{
         .name = "dio",
-        .root_source_file = b.path("src/lib/dio.zig"),
+        .root_source_file = b.path("src/lib/dio.c.zig"),
         .target = target,
         .optimize = optimize,
     });
