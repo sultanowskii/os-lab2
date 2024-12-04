@@ -4,5 +4,5 @@ const example = @import("example.zig");
 const expectEqual = std.testing.expectEqual;
 
 test "example works properly" {
-    try expectEqual(10, example.asdfg(3, 7));
+    try expectEqual(10, example.addTwoNumbers(3, 7));
 }
