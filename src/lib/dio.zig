@@ -185,7 +185,7 @@ pub export fn lab2_fsync(fd: c_int) c_int {
     return 0;
 }
 
-pub const FadviseAdvice = enum {
+pub const FAdvice = enum {
     Normal,
     Sequential,
     Random,
@@ -193,23 +193,23 @@ pub const FadviseAdvice = enum {
     DontNeed,
     NoReuse,
 
-    fn toFnctl(self: FadviseAdvice) c_int {
+    fn toFnctl(self: FAdvice) c_int {
         return switch (self) {
-            FadviseAdvice.Normal => fcntl.POSIX_FADV_NORMAL,
-            FadviseAdvice.Sequential => fcntl.POSIX_FADV_SEQUENTIAL,
-            FadviseAdvice.Random => fcntl.POSIX_FADV_RANDOM,
-            FadviseAdvice.Willneed => fcntl.POSIX_FADV_WILLNEED,
-            FadviseAdvice.DontNeed => fcntl.POSIX_FADV_DONTNEED,
-            FadviseAdvice.NoReuse => fcntl.POSIX_FADV_NOREUSE,
+            FAdvice.Normal => fcntl.POSIX_FADV_NORMAL,
+            FAdvice.Sequential => fcntl.POSIX_FADV_SEQUENTIAL,
+            FAdvice.Random => fcntl.POSIX_FADV_RANDOM,
+            FAdvice.Willneed => fcntl.POSIX_FADV_WILLNEED,
+            FAdvice.DontNeed => fcntl.POSIX_FADV_DONTNEED,
+            FAdvice.NoReuse => fcntl.POSIX_FADV_NOREUSE,
         };
     }
 };
 
-pub fn fadvise(fd: i32, offset: isize, len: isize, advice: FadviseAdvice) i32 {
+pub fn fadvise(fd: i32, offset: isize, len: isize, advice: FAdvice) i32 {
     return lab2_fadvise(fd, offset, len, advice.toFnctl());
 }
 
-pub fn lab2_fadvise(fd: i32, offset: ssize_t, len: ssize_t, advice: c_int) c_int {
+pub export fn lab2_fadvise(fd: i32, offset: ssize_t, len: ssize_t, advice: c_int) c_int {
     if (offset < 0 or len < 0) {
         return -1;
     }

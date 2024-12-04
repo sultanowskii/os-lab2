@@ -69,7 +69,7 @@
 Получение страницы в кэше реализовано по алгоритму `Clock`. Функция:
 
 ```zig
-pub fn get_page(self: *ClockCache, page_id: usize) !?*Frame {
+pub fn getPage(self: *ClockCache, page_id: usize) !?*Frame {
     if (find_frame_id_by_page_id(self, page_id)) |frame_id| {
         const frame_info = &self.frame_infos[frame_id];
         frame_info.pin_count += 1;

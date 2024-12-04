@@ -126,7 +126,7 @@ pub const ClockCache = struct {
         }
     }
 
-    fn find_frame_id_by_page_id(self: *ClockCache, page_id: usize) ?usize {
+    fn findFrameIdByPageId(self: *ClockCache, page_id: usize) ?usize {
         for (self.frame_infos, 0..) |entry, i| {
             if (entry.page_id == page_id) {
                 return i;
@@ -135,23 +135,23 @@ pub const ClockCache = struct {
         return null;
     }
 
-    pub fn mark_dirty(self: *ClockCache, page_id: usize) !void {
-        if (find_frame_id_by_page_id(self, page_id)) |frame_id| {
+    pub fn markDirty(self: *ClockCache, page_id: usize) !void {
+        if (findFrameIdByPageId(self, page_id)) |frame_id| {
             self.frame_infos[frame_id].dirty = true;
             return;
         }
         return CacheError.PageNotInCache;
     }
 
-    pub fn release_page(self: *ClockCache, page_id: usize) !void {
-        if (find_frame_id_by_page_id(self, page_id)) |frame_id| {
+    pub fn releasePage(self: *ClockCache, page_id: usize) !void {
+        if (findFrameIdByPageId(self, page_id)) |frame_id| {
             self.frame_infos[frame_id].pin_count -= 1;
             return;
         }
         return CacheError.PageNotInCache;
     }
 
-    fn move_cursor_to_page(self: *ClockCache, page_id: usize) !void {
+    fn moveCursorToPage(self: *ClockCache, page_id: usize) !void {
         const offset = PAGE_SIZE * page_id;
         if (self.cursor == offset) {
             return;
@@ -164,8 +164,8 @@ pub const ClockCache = struct {
         self.cursor = offset;
     }
 
-    fn write_to_disk(self: *ClockCache, page_id: usize, frame: *Frame) !isize {
-        try self.move_cursor_to_page(page_id);
+    fn writeToDisk(self: *ClockCache, page_id: usize, frame: *Frame) !isize {
+        try self.moveCursorToPage(page_id);
 
         const result = unistd.write(self.fd, frame.data.ptr, PAGE_SIZE);
         if (result == -1) {
@@ -184,8 +184,8 @@ pub const ClockCache = struct {
         return result;
     }
 
-    fn read_from_disk(self: *ClockCache, page_id: usize, dest: []u8) !isize {
-        try self.move_cursor_to_page(page_id);
+    fn readFromDisk(self: *ClockCache, page_id: usize, dest: []u8) !isize {
+        try self.moveCursorToPage(page_id);
 
         const result = unistd.read(self.fd, dest.ptr, PAGE_SIZE);
         if (result == -1) {
@@ -195,8 +195,8 @@ pub const ClockCache = struct {
         return result;
     }
 
-    pub fn get_page(self: *ClockCache, page_id: usize) !?*Frame {
-        if (find_frame_id_by_page_id(self, page_id)) |frame_id| {
+    pub fn getPage(self: *ClockCache, page_id: usize) !?*Frame {
+        if (findFrameIdByPageId(self, page_id)) |frame_id| {
             const frame_info = &self.frame_infos[frame_id];
             frame_info.pin_count += 1;
             return frame_info.frame;
@@ -209,12 +209,12 @@ pub const ClockCache = struct {
 
             if (current.pin_count == 0 and !current.chance) {
                 if (current.dirty) {
-                    _ = try self.write_to_disk(current.page_id, current.frame.?);
+                    _ = try self.writeToDisk(current.page_id, current.frame.?);
                 }
                 if (current.frame == null) {
                     current.frame = try Frame.init(self.allocator);
                 }
-                const read_result = try self.read_from_disk(page_id, current.frame.?.data);
+                const read_result = try self.readFromDisk(page_id, current.frame.?.data);
                 current.frame.?.content_size = @intCast(read_result);
 
                 current.page_id = page_id;
@@ -242,7 +242,7 @@ pub const ClockCache = struct {
                 continue;
             }
             if (frame_info.frame) |frame| {
-                _ = try self.write_to_disk(frame_info.page_id, frame);
+                _ = try self.writeToDisk(frame_info.page_id, frame);
             }
         }
     }
@@ -253,18 +253,18 @@ pub const ClockCache = struct {
                 continue;
             }
             if (frame_info.frame) |frame| {
-                const read_result = try self.read_from_disk(frame_info.page_id, frame.data);
+                const read_result = try self.readFromDisk(frame_info.page_id, frame.data);
                 frame.content_size = @intCast(read_result);
                 self.frame_infos[i].dirty = false;
             }
         }
     }
 
-    pub fn force_evict(self: *ClockCache, page_id: usize) !void {
-        if (find_frame_id_by_page_id(self, page_id)) |frame_id| {
+    pub fn forceEvict(self: *ClockCache, page_id: usize) !void {
+        if (findFrameIdByPageId(self, page_id)) |frame_id| {
             var frameInfo = &self.frame_infos[frame_id];
             if (frameInfo.dirty) {
-                _ = try self.write_to_disk(frameInfo.page_id, frameInfo.frame.?);
+                _ = try self.writeToDisk(frameInfo.page_id, frameInfo.frame.?);
             }
             frameInfo.dirty = false;
             frameInfo.chance = false;
