@@ -20,7 +20,7 @@ const string = @cImport({
 });
 
 const allocator = std.heap.c_allocator;
-const CACHE_SIZE: usize = 32;
+const CACHE_SIZE: usize = 128;
 
 var CACHED_FILES: [1024]?*files.CachedFile = .{null} ** 1024;
 

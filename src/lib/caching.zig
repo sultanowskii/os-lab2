@@ -70,6 +70,15 @@ const FrameInfo = struct {
     fn isInitialized(self: FrameInfo) bool {
         return self.page_id != INVALID_PAGE_ID;
     }
+
+    // Opposite of 'occupy'
+    fn unoccupy(self: *FrameInfo) void {
+        self.dirty = false;
+        self.chance = false;
+        self.pin_count = 0;
+        self.page_id = INVALID_PAGE_ID;
+        self.frame.?.content_size = 0;
+    }
 };
 
 pub const ClockCache = struct {
@@ -79,6 +88,7 @@ pub const ClockCache = struct {
     allocator: std.mem.Allocator,
     fd: i32,
     cursor: usize,
+    pages_frames: std.AutoHashMap(usize, usize),
 
     pub fn init(allocator: std.mem.Allocator, size: usize, fd: i32) !*ClockCache {
         var cache = try allocator.create(ClockCache);
@@ -89,6 +99,9 @@ pub const ClockCache = struct {
         cache.clock_hand = 0;
         cache.fd = fd;
         cache.cursor = 0;
+        cache.pages_frames = std.AutoHashMap(usize, usize).init(
+            allocator,
+        );
 
         cache.frame_infos = try allocator.alloc(FrameInfo, size);
         for (0..size) |i| {
@@ -105,7 +118,7 @@ pub const ClockCache = struct {
             }
         }
         self.allocator.free(self.frame_infos);
-
+        self.pages_frames.deinit();
         self.allocator.destroy(self);
     }
 
@@ -120,17 +133,12 @@ pub const ClockCache = struct {
         }
     }
 
-    fn findFrameIdByPageId(self: *ClockCache, page_id: usize) ?usize {
-        for (self.frame_infos, 0..) |entry, i| {
-            if (entry.page_id == page_id) {
-                return i;
-            }
-        }
-        return null;
+    fn findFrameIdByPageId(self: *ClockCache, page_id: usize) !?usize {
+        return self.pages_frames.get(page_id);
     }
 
     pub fn markDirty(self: *ClockCache, page_id: usize) !void {
-        if (findFrameIdByPageId(self, page_id)) |frame_id| {
+        if (try findFrameIdByPageId(self, page_id)) |frame_id| {
             self.frame_infos[frame_id].dirty = true;
             return;
         }
@@ -138,7 +146,7 @@ pub const ClockCache = struct {
     }
 
     pub fn releasePage(self: *ClockCache, page_id: usize) !void {
-        if (findFrameIdByPageId(self, page_id)) |frame_id| {
+        if (try findFrameIdByPageId(self, page_id)) |frame_id| {
             self.frame_infos[frame_id].pin_count -= 1;
             return;
         }
@@ -190,7 +198,7 @@ pub const ClockCache = struct {
     }
 
     pub fn getPage(self: *ClockCache, page_id: usize) !?*Frame {
-        if (findFrameIdByPageId(self, page_id)) |frame_id| {
+        if (try findFrameIdByPageId(self, page_id)) |frame_id| {
             const frame_info = &self.frame_infos[frame_id];
             frame_info.pin_count += 1;
             return frame_info.frame;
@@ -215,6 +223,7 @@ pub const ClockCache = struct {
                 current.dirty = false;
                 current.pin_count = 1;
                 current.chance = true;
+                try self.pages_frames.put(current.page_id, self.clock_hand);
 
                 result = current.frame;
             } else if (current.pin_count == 0 and current.chance) {
@@ -255,16 +264,13 @@ pub const ClockCache = struct {
     }
 
     pub fn forceEvict(self: *ClockCache, page_id: usize) !void {
-        if (findFrameIdByPageId(self, page_id)) |frame_id| {
+        if (try findFrameIdByPageId(self, page_id)) |frame_id| {
             var frameInfo = &self.frame_infos[frame_id];
             if (frameInfo.dirty) {
                 _ = try self.writeToDisk(frameInfo.page_id, frameInfo.frame.?);
             }
-            frameInfo.dirty = false;
-            frameInfo.chance = false;
-            frameInfo.pin_count = 0;
-            frameInfo.page_id = INVALID_PAGE_ID;
-            frameInfo.frame.?.content_size = 0;
+            frameInfo.unoccupy();
+            _ = self.pages_frames.remove(page_id);
         }
     }
 };
