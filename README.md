@@ -539,3 +539,126 @@ export LD_LIBRARY_PATH=zig-out/lib/ # путь до нашей shared-либы
 ![read-whole-hashmap](result/read-whole-hashmap.svg)
 
 Оптимизация не сработала - кэш довольно маленький, случился оверхед.
+
+## Оптимизация с помощью флага билда
+
+Откатим неудачную попытку с мапой и укажем `--release=fast` при билде.
+
+### read-500
+
+```bash
+❯ time ./read_500_with_cache.elf samples/big.txt
+./read_500_with_cache.elf samples/big.txt  0.15s user 0.00s system 95% cpu 0.165 total
+```
+
+```bash
+❯ strace -c ./read_500_with_cache.elf samples/big.txt
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ----------------
+  0.00    0.000000           0         3           read
+  0.00    0.000000           0         4           close
+  0.00    0.000000           0        13           mmap
+  0.00    0.000000           0         4           mprotect
+  0.00    0.000000           0         1           munmap
+  0.00    0.000000           0         3           brk
+  0.00    0.000000           0         2           pread64
+  0.00    0.000000           0         1         1 access
+  0.00    0.000000           0         1           execve
+  0.00    0.000000           0         1           getcwd
+  0.00    0.000000           0         2         1 arch_prctl
+  0.00    0.000000           0         1           set_tid_address
+  0.00    0.000000           0        11         7 openat
+  0.00    0.000000           0         3           newfstatat
+  0.00    0.000000           0         1           set_robust_list
+  0.00    0.000000           0         1           prlimit64
+  0.00    0.000000           0         1           getrandom
+  0.00    0.000000           0         1           rseq
+------ ----------- ----------- --------- --------- ----------------
+100.00    0.000000           0        54         9 total
+```
+
+```bash
+❯ ./scripts/flamegraph.bash ext/FlameGraph result/read-500-release-fast.svg ./read_500_with_cache.elf samples/big.txt
+```
+
+![read-500-release-fast](result/read-500-release-fast.svg)
+
+### read-whole
+
+```bash
+❯ time ./read_whole_with_cache.elf samples/big.txt
+./read_whole_with_cache.elf samples/big.txt  0.17s user 0.52s system 23% cpu 2.914 total
+```
+
+```bash
+❯ strace -c ./read_whole_with_cache.elf samples/big.txt
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ----------------
+ 99.97    0.625591           3    204802           read
+  0.02    0.000151           1        99           lseek
+  0.00    0.000009           1         5           brk
+  0.00    0.000002           0         4           close
+  0.00    0.000000           0        13           mmap
+  0.00    0.000000           0         4           mprotect
+  0.00    0.000000           0         1           munmap
+  0.00    0.000000           0         2           pread64
+  0.00    0.000000           0         1         1 access
+  0.00    0.000000           0         1           execve
+  0.00    0.000000           0         1           getcwd
+  0.00    0.000000           0         2         1 arch_prctl
+  0.00    0.000000           0         1           set_tid_address
+  0.00    0.000000           0        11         7 openat
+  0.00    0.000000           0         3           newfstatat
+  0.00    0.000000           0         1           set_robust_list
+  0.00    0.000000           0         1           prlimit64
+  0.00    0.000000           0         1           getrandom
+  0.00    0.000000           0         1           rseq
+------ ----------- ----------- --------- --------- ----------------
+100.00    0.625753           3    204954         9 total
+```
+
+```bash
+❯ ./scripts/flamegraph.bash ext/FlameGraph result/read-whole-release-fast.svg ./read_whole_with_cache.elf samples/big.txt
+```
+
+![read-whole-release-fast](result/read-whole-release-fast.svg)
+
+## Сравним стандартный билд и release=fast
+
+```bash
+❯ ls -lah zig-out/lib/libdio.so
+-rwxr-xr-x 1 sultanowskii sultanowskii 2.2M Dec  5 22:07 zig-out/lib/libdio.so
+❯ zig build --release=fast
+❯ ls -lah zig-out/lib/libdio.so
+-rwxr-xr-x 1 sultanowskii sultanowskii 39K Dec  5 22:08 zig-out/lib/libdio.so
+```
+
+И заглянем внутрь, посмотрим на функции
+
+| default | fast |
+|---------|------|
+| ![default](result/functions-default.png) | ![fast](result/functions-release-fast.png) |
+| 1148 | 31 |
+
+В `fast`-бинаре всего 31 функции. Многие вещи были явно заинлайнены, оптимизированы и просто "не добавлены" (в сравнении со стандартным вариантом).
+
+Это можно увидеть на примере псевдокода функции `dioc.lab2_open`:
+
+| default | fast |
+|---------|------|
+| ![default](result/open-pseudocode-default.png) | ![fast](result/open-pseudocode-release-fast.png) |
+
+На первом скриншоте все более-менее понятно и близко к действительности - не заинлайнилось ничего.
+
+Если вчитаться в логику, то на втором скриншоте можно разобрать:
+
+- Очевидный open на 9 строке
+- Явно соптимизированный возврат ошибки и `catch { return -1; }` на строке 62
+- `caching.ClockCache.init()`:
+  - Инициализация полей в рамках конструктора на строках 19-33
+  - Установка всех `FrameInfo` в `default()`-ое значение на строках 36-44
+- `files.CachedFile.init()`:
+  - Инциализация `CachedFile` на строках 46-52
+- `setCachedFile()` на строке 53
+
+По аналогии со всеми остальными функциями - компилятор постарался "сжать" и "сократить" итоговый код как можно сильнее, за счет чего в последнем измерении заметен прирост в скорости.
