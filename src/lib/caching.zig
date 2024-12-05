@@ -88,7 +88,6 @@ pub const ClockCache = struct {
     allocator: std.mem.Allocator,
     fd: i32,
     cursor: usize,
-    pages_frames: std.AutoHashMap(usize, usize),
 
     pub fn init(allocator: std.mem.Allocator, size: usize, fd: i32) !*ClockCache {
         var cache = try allocator.create(ClockCache);
@@ -99,9 +98,6 @@ pub const ClockCache = struct {
         cache.clock_hand = 0;
         cache.fd = fd;
         cache.cursor = 0;
-        cache.pages_frames = std.AutoHashMap(usize, usize).init(
-            allocator,
-        );
 
         cache.frame_infos = try allocator.alloc(FrameInfo, size);
         for (0..size) |i| {
@@ -118,7 +114,6 @@ pub const ClockCache = struct {
             }
         }
         self.allocator.free(self.frame_infos);
-        self.pages_frames.deinit();
         self.allocator.destroy(self);
     }
 
@@ -134,7 +129,12 @@ pub const ClockCache = struct {
     }
 
     fn findFrameIdByPageId(self: *ClockCache, page_id: usize) !?usize {
-        return self.pages_frames.get(page_id);
+        for (self.frame_infos, 0..) |entry, i| {
+            if (entry.page_id == page_id) {
+                return i;
+            }
+        }
+        return null;
     }
 
     pub fn markDirty(self: *ClockCache, page_id: usize) !void {
@@ -219,8 +219,6 @@ pub const ClockCache = struct {
                 const read_result = try self.readFromDisk(page_id, current.frame.?.data);
                 current.frame.?.content_size = @intCast(read_result);
 
-                _ = self.pages_frames.remove(current.page_id);
-                try self.pages_frames.put(page_id, self.clock_hand);
                 current.page_id = page_id;
                 current.dirty = false;
                 current.pin_count = 1;
@@ -271,7 +269,6 @@ pub const ClockCache = struct {
                 _ = try self.writeToDisk(frameInfo.page_id, frameInfo.frame.?);
             }
             frameInfo.unoccupy();
-            _ = self.pages_frames.remove(page_id);
         }
     }
 };
