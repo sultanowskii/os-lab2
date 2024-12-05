@@ -1,0 +1,782 @@
+<?xml version="1.0" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg version="1.1" width="1200" height="454" onload="init(evt)" viewBox="0 0 1200 454" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<!-- Flame graph stack visualization. See https://github.com/brendangregg/FlameGraph for latest version, and http://www.brendangregg.com/flamegraphs.html for examples. -->
+<!-- NOTES:  -->
+<defs>
+	<linearGradient id="background" y1="0" y2="1" x1="0" x2="0" >
+		<stop stop-color="#eeeeee" offset="5%" />
+		<stop stop-color="#eeeeb0" offset="95%" />
+	</linearGradient>
+</defs>
+<style type="text/css">
+	text { font-family:Verdana; font-size:12px; fill:rgb(0,0,0); }
+	#search, #ignorecase { opacity:0.1; cursor:pointer; }
+	#search:hover, #search.show, #ignorecase:hover, #ignorecase.show { opacity:1; }
+	#subtitle { text-anchor:middle; font-color:rgb(160,160,160); }
+	#title { text-anchor:middle; font-size:17px}
+	#unzoom { cursor:pointer; }
+	#frames > *:hover { stroke:black; stroke-width:0.5; cursor:pointer; }
+	.hide { display:none; }
+	.parent { opacity:0.5; }
+</style>
+<script type="text/ecmascript">
+<![CDATA[
+	"use strict";
+	var details, searchbtn, unzoombtn, matchedtxt, svg, searching, currentSearchTerm, ignorecase, ignorecaseBtn;
+	function init(evt) {
+		details = document.getElementById("details").firstChild;
+		searchbtn = document.getElementById("search");
+		ignorecaseBtn = document.getElementById("ignorecase");
+		unzoombtn = document.getElementById("unzoom");
+		matchedtxt = document.getElementById("matched");
+		svg = document.getElementsByTagName("svg")[0];
+		searching = 0;
+		currentSearchTerm = null;
+
+		// use GET parameters to restore a flamegraphs state.
+		var params = get_params();
+		if (params.x && params.y)
+			zoom(find_group(document.querySelector('[x="' + params.x + '"][y="' + params.y + '"]')));
+                if (params.s) search(params.s);
+	}
+
+	// event listeners
+	window.addEventListener("click", function(e) {
+		var target = find_group(e.target);
+		if (target) {
+			if (target.nodeName == "a") {
+				if (e.ctrlKey === false) return;
+				e.preventDefault();
+			}
+			if (target.classList.contains("parent")) unzoom(true);
+			zoom(target);
+			if (!document.querySelector('.parent')) {
+				// we have basically done a clearzoom so clear the url
+				var params = get_params();
+				if (params.x) delete params.x;
+				if (params.y) delete params.y;
+				history.replaceState(null, null, parse_params(params));
+				unzoombtn.classList.add("hide");
+				return;
+			}
+
+			// set parameters for zoom state
+			var el = target.querySelector("rect");
+			if (el && el.attributes && el.attributes.y && el.attributes._orig_x) {
+				var params = get_params()
+				params.x = el.attributes._orig_x.value;
+				params.y = el.attributes.y.value;
+				history.replaceState(null, null, parse_params(params));
+			}
+		}
+		else if (e.target.id == "unzoom") clearzoom();
+		else if (e.target.id == "search") search_prompt();
+		else if (e.target.id == "ignorecase") toggle_ignorecase();
+	}, false)
+
+	// mouse-over for info
+	// show
+	window.addEventListener("mouseover", function(e) {
+		var target = find_group(e.target);
+		if (target) details.nodeValue = "Function: " + g_to_text(target);
+	}, false)
+
+	// clear
+	window.addEventListener("mouseout", function(e) {
+		var target = find_group(e.target);
+		if (target) details.nodeValue = ' ';
+	}, false)
+
+	// ctrl-F for search
+	// ctrl-I to toggle case-sensitive search
+	window.addEventListener("keydown",function (e) {
+		if (e.keyCode === 114 || (e.ctrlKey && e.keyCode === 70)) {
+			e.preventDefault();
+			search_prompt();
+		}
+		else if (e.ctrlKey && e.keyCode === 73) {
+			e.preventDefault();
+			toggle_ignorecase();
+		}
+	}, false)
+
+	// functions
+	function get_params() {
+		var params = {};
+		var paramsarr = window.location.search.substr(1).split('&');
+		for (var i = 0; i < paramsarr.length; ++i) {
+			var tmp = paramsarr[i].split("=");
+			if (!tmp[0] || !tmp[1]) continue;
+			params[tmp[0]]  = decodeURIComponent(tmp[1]);
+		}
+		return params;
+	}
+	function parse_params(params) {
+		var uri = "?";
+		for (var key in params) {
+			uri += key + '=' + encodeURIComponent(params[key]) + '&';
+		}
+		if (uri.slice(-1) == "&")
+			uri = uri.substring(0, uri.length - 1);
+		if (uri == '?')
+			uri = window.location.href.split('?')[0];
+		return uri;
+	}
+	function find_child(node, selector) {
+		var children = node.querySelectorAll(selector);
+		if (children.length) return children[0];
+	}
+	function find_group(node) {
+		var parent = node.parentElement;
+		if (!parent) return;
+		if (parent.id == "frames") return node;
+		return find_group(parent);
+	}
+	function orig_save(e, attr, val) {
+		if (e.attributes["_orig_" + attr] != undefined) return;
+		if (e.attributes[attr] == undefined) return;
+		if (val == undefined) val = e.attributes[attr].value;
+		e.setAttribute("_orig_" + attr, val);
+	}
+	function orig_load(e, attr) {
+		if (e.attributes["_orig_"+attr] == undefined) return;
+		e.attributes[attr].value = e.attributes["_orig_" + attr].value;
+		e.removeAttribute("_orig_"+attr);
+	}
+	function g_to_text(e) {
+		var text = find_child(e, "title").firstChild.nodeValue;
+		return (text)
+	}
+	function g_to_func(e) {
+		var func = g_to_text(e);
+		// if there's any manipulation we want to do to the function
+		// name before it's searched, do it here before returning.
+		return (func);
+	}
+	function update_text(e) {
+		var r = find_child(e, "rect");
+		var t = find_child(e, "text");
+		var w = parseFloat(r.attributes.width.value) -3;
+		var txt = find_child(e, "title").textContent.replace(/\([^(]*\)$/,"");
+		t.attributes.x.value = parseFloat(r.attributes.x.value) + 3;
+
+		// Smaller than this size won't fit anything
+		if (w < 2 * 12 * 0.59) {
+			t.textContent = "";
+			return;
+		}
+
+		t.textContent = txt;
+		var sl = t.getSubStringLength(0, txt.length);
+		// check if only whitespace or if we can fit the entire string into width w
+		if (/^ *$/.test(txt) || sl < w)
+			return;
+
+		// this isn't perfect, but gives a good starting point
+		// and avoids calling getSubStringLength too often
+		var start = Math.floor((w/sl) * txt.length);
+		for (var x = start; x > 0; x = x-2) {
+			if (t.getSubStringLength(0, x + 2) <= w) {
+				t.textContent = txt.substring(0, x) + "..";
+				return;
+			}
+		}
+		t.textContent = "";
+	}
+
+	// zoom
+	function zoom_reset(e) {
+		if (e.attributes != undefined) {
+			orig_load(e, "x");
+			orig_load(e, "width");
+		}
+		if (e.childNodes == undefined) return;
+		for (var i = 0, c = e.childNodes; i < c.length; i++) {
+			zoom_reset(c[i]);
+		}
+	}
+	function zoom_child(e, x, ratio) {
+		if (e.attributes != undefined) {
+			if (e.attributes.x != undefined) {
+				orig_save(e, "x");
+				e.attributes.x.value = (parseFloat(e.attributes.x.value) - x - 10) * ratio + 10;
+				if (e.tagName == "text")
+					e.attributes.x.value = find_child(e.parentNode, "rect[x]").attributes.x.value + 3;
+			}
+			if (e.attributes.width != undefined) {
+				orig_save(e, "width");
+				e.attributes.width.value = parseFloat(e.attributes.width.value) * ratio;
+			}
+		}
+
+		if (e.childNodes == undefined) return;
+		for (var i = 0, c = e.childNodes; i < c.length; i++) {
+			zoom_child(c[i], x - 10, ratio);
+		}
+	}
+	function zoom_parent(e) {
+		if (e.attributes) {
+			if (e.attributes.x != undefined) {
+				orig_save(e, "x");
+				e.attributes.x.value = 10;
+			}
+			if (e.attributes.width != undefined) {
+				orig_save(e, "width");
+				e.attributes.width.value = parseInt(svg.width.baseVal.value) - (10 * 2);
+			}
+		}
+		if (e.childNodes == undefined) return;
+		for (var i = 0, c = e.childNodes; i < c.length; i++) {
+			zoom_parent(c[i]);
+		}
+	}
+	function zoom(node) {
+		var attr = find_child(node, "rect").attributes;
+		var width = parseFloat(attr.width.value);
+		var xmin = parseFloat(attr.x.value);
+		var xmax = parseFloat(xmin + width);
+		var ymin = parseFloat(attr.y.value);
+		var ratio = (svg.width.baseVal.value - 2 * 10) / width;
+
+		// XXX: Workaround for JavaScript float issues (fix me)
+		var fudge = 0.0001;
+
+		unzoombtn.classList.remove("hide");
+
+		var el = document.getElementById("frames").children;
+		for (var i = 0; i < el.length; i++) {
+			var e = el[i];
+			var a = find_child(e, "rect").attributes;
+			var ex = parseFloat(a.x.value);
+			var ew = parseFloat(a.width.value);
+			var upstack;
+			// Is it an ancestor
+			if (0 == 0) {
+				upstack = parseFloat(a.y.value) > ymin;
+			} else {
+				upstack = parseFloat(a.y.value) < ymin;
+			}
+			if (upstack) {
+				// Direct ancestor
+				if (ex <= xmin && (ex+ew+fudge) >= xmax) {
+					e.classList.add("parent");
+					zoom_parent(e);
+					update_text(e);
+				}
+				// not in current path
+				else
+					e.classList.add("hide");
+			}
+			// Children maybe
+			else {
+				// no common path
+				if (ex < xmin || ex + fudge >= xmax) {
+					e.classList.add("hide");
+				}
+				else {
+					zoom_child(e, xmin, ratio);
+					update_text(e);
+				}
+			}
+		}
+		search();
+	}
+	function unzoom(dont_update_text) {
+		unzoombtn.classList.add("hide");
+		var el = document.getElementById("frames").children;
+		for(var i = 0; i < el.length; i++) {
+			el[i].classList.remove("parent");
+			el[i].classList.remove("hide");
+			zoom_reset(el[i]);
+			if(!dont_update_text) update_text(el[i]);
+		}
+		search();
+	}
+	function clearzoom() {
+		unzoom();
+
+		// remove zoom state
+		var params = get_params();
+		if (params.x) delete params.x;
+		if (params.y) delete params.y;
+		history.replaceState(null, null, parse_params(params));
+	}
+
+	// search
+	function toggle_ignorecase() {
+		ignorecase = !ignorecase;
+		if (ignorecase) {
+			ignorecaseBtn.classList.add("show");
+		} else {
+			ignorecaseBtn.classList.remove("show");
+		}
+		reset_search();
+		search();
+	}
+	function reset_search() {
+		var el = document.querySelectorAll("#frames rect");
+		for (var i = 0; i < el.length; i++) {
+			orig_load(el[i], "fill")
+		}
+		var params = get_params();
+		delete params.s;
+		history.replaceState(null, null, parse_params(params));
+	}
+	function search_prompt() {
+		if (!searching) {
+			var term = prompt("Enter a search term (regexp " +
+			    "allowed, eg: ^ext4_)"
+			    + (ignorecase ? ", ignoring case" : "")
+			    + "\nPress Ctrl-i to toggle case sensitivity", "");
+			if (term != null) search(term);
+		} else {
+			reset_search();
+			searching = 0;
+			currentSearchTerm = null;
+			searchbtn.classList.remove("show");
+			searchbtn.firstChild.nodeValue = "Search"
+			matchedtxt.classList.add("hide");
+			matchedtxt.firstChild.nodeValue = ""
+		}
+	}
+	function search(term) {
+		if (term) currentSearchTerm = term;
+		if (currentSearchTerm === null) return;
+
+		var re = new RegExp(currentSearchTerm, ignorecase ? 'i' : '');
+		var el = document.getElementById("frames").children;
+		var matches = new Object();
+		var maxwidth = 0;
+		for (var i = 0; i < el.length; i++) {
+			var e = el[i];
+			var func = g_to_func(e);
+			var rect = find_child(e, "rect");
+			if (func == null || rect == null)
+				continue;
+
+			// Save max width. Only works as we have a root frame
+			var w = parseFloat(rect.attributes.width.value);
+			if (w > maxwidth)
+				maxwidth = w;
+
+			if (func.match(re)) {
+				// highlight
+				var x = parseFloat(rect.attributes.x.value);
+				orig_save(rect, "fill");
+				rect.attributes.fill.value = "rgb(230,0,230)";
+
+				// remember matches
+				if (matches[x] == undefined) {
+					matches[x] = w;
+				} else {
+					if (w > matches[x]) {
+						// overwrite with parent
+						matches[x] = w;
+					}
+				}
+				searching = 1;
+			}
+		}
+		if (!searching)
+			return;
+		var params = get_params();
+		params.s = currentSearchTerm;
+		history.replaceState(null, null, parse_params(params));
+
+		searchbtn.classList.add("show");
+		searchbtn.firstChild.nodeValue = "Reset Search";
+
+		// calculate percent matched, excluding vertical overlap
+		var count = 0;
+		var lastx = -1;
+		var lastw = 0;
+		var keys = Array();
+		for (k in matches) {
+			if (matches.hasOwnProperty(k))
+				keys.push(k);
+		}
+		// sort the matched frames by their x location
+		// ascending, then width descending
+		keys.sort(function(a, b){
+			return a - b;
+		});
+		// Step through frames saving only the biggest bottom-up frames
+		// thanks to the sort order. This relies on the tree property
+		// where children are always smaller than their parents.
+		var fudge = 0.0001;	// JavaScript floating point
+		for (var k in keys) {
+			var x = parseFloat(keys[k]);
+			var w = matches[keys[k]];
+			if (x >= lastx + lastw - fudge) {
+				count += w;
+				lastx = x;
+				lastw = w;
+			}
+		}
+		// display matched percent
+		matchedtxt.classList.remove("hide");
+		var pct = 100 * count / maxwidth;
+		if (pct != 100) pct = pct.toFixed(1)
+		matchedtxt.firstChild.nodeValue = "Matched: " + pct + "%";
+	}
+]]>
+</script>
+<rect x="0.0" y="0" width="1200.0" height="454.0" fill="url(#background)"  />
+<text id="title" x="600.00" y="24" >Flame Graph</text>
+<text id="details" x="10.00" y="437" > </text>
+<text id="unzoom" x="10.00" y="24" class="hide">Reset Zoom</text>
+<text id="search" x="1090.00" y="24" >Search</text>
+<text id="ignorecase" x="1174.00" y="24" >ic</text>
+<text id="matched" x="1090.00" y="437" > </text>
+<g id="frames">
+<g >
+<title>iomap_dio_bio_iter (352,863,221 samples, 9.32%)</title><rect x="585.6" y="149" width="110.0" height="15.0" fill="rgb(236,145,34)" rx="2" ry="2" />
+<text  x="588.58" y="159.5" >iomap_dio_bio..</text>
+</g>
+<g >
+<title>handle_mm_fault (190,596,122 samples, 5.04%)</title><rect x="1130.6" y="277" width="59.4" height="15.0" fill="rgb(234,135,32)" rx="2" ry="2" />
+<text  x="1133.58" y="287.5" >handle..</text>
+</g>
+<g >
+<title>__check_block_validity.constprop.0 (33,803,941 samples, 0.89%)</title><rect x="695.6" y="101" width="10.5" height="15.0" fill="rgb(251,213,50)" rx="2" ry="2" />
+<text  x="698.59" y="111.5" ></text>
+</g>
+<g >
+<title>blk_flush_plug_list (93,629,559 samples, 2.47%)</title><rect x="330.3" y="133" width="29.2" height="15.0" fill="rgb(212,36,8)" rx="2" ry="2" />
+<text  x="333.32" y="143.5" >bl..</text>
+</g>
+<g >
+<title>raw_spin_rq_lock_nested (48,750,170 samples, 1.29%)</title><rect x="570.4" y="85" width="15.2" height="15.0" fill="rgb(206,5,1)" rx="2" ry="2" />
+<text  x="573.38" y="95.5" ></text>
+</g>
+<g >
+<title>caching.ClockCache.findFrameIdByPageId (710,971,025 samples, 18.78%)</title><rect x="10.1" y="293" width="221.6" height="15.0" fill="rgb(216,51,12)" rx="2" ry="2" />
+<text  x="13.07" y="303.5" >caching.ClockCache.findFrameI..</text>
+</g>
+<g >
+<title>_raw_spin_lock (48,750,170 samples, 1.29%)</title><rect x="570.4" y="69" width="15.2" height="15.0" fill="rgb(239,160,38)" rx="2" ry="2" />
+<text  x="573.38" y="79.5" ></text>
+</g>
+<g >
+<title>syscall_exit_to_user_mode (56,042,486 samples, 1.48%)</title><rect x="735.4" y="245" width="17.5" height="15.0" fill="rgb(251,211,50)" rx="2" ry="2" />
+<text  x="738.44" y="255.5" ></text>
+</g>
+<g >
+<title>lock_timer_base (42,795,814 samples, 1.13%)</title><rect x="442.4" y="101" width="13.4" height="15.0" fill="rgb(215,46,11)" rx="2" ry="2" />
+<text  x="445.42" y="111.5" ></text>
+</g>
+<g >
+<title>get_nohz_timer_target (173,224,841 samples, 4.58%)</title><rect x="388.4" y="101" width="54.0" height="15.0" fill="rgb(217,57,13)" rx="2" ry="2" />
+<text  x="391.41" y="111.5" >get_n..</text>
+</g>
+<g >
+<title>submit_bio_noacct (232,846,391 samples, 6.15%)</title><rect x="623.0" y="101" width="72.6" height="15.0" fill="rgb(211,30,7)" rx="2" ry="2" />
+<text  x="625.99" y="111.5" >submit_b..</text>
+</g>
+<g >
+<title>dequeue_entity (143,484,667 samples, 3.79%)</title><rect x="455.8" y="69" width="44.7" height="15.0" fill="rgb(233,130,31)" rx="2" ry="2" />
+<text  x="458.76" y="79.5" >dequ..</text>
+</g>
+<g >
+<title>blk_mq_try_issue_list_directly (92,710,113 samples, 2.45%)</title><rect x="359.5" y="101" width="28.9" height="15.0" fill="rgb(249,206,49)" rx="2" ry="2" />
+<text  x="362.51" y="111.5" >bl..</text>
+</g>
+<g >
+<title>__calc_delta (24,523,287 samples, 0.65%)</title><rect x="492.8" y="37" width="7.7" height="15.0" fill="rgb(247,193,46)" rx="2" ry="2" />
+<text  x="495.85" y="47.5" ></text>
+</g>
+<g >
+<title>update_curr (49,831,703 samples, 1.32%)</title><rect x="485.0" y="53" width="15.5" height="15.0" fill="rgb(227,105,25)" rx="2" ry="2" />
+<text  x="487.96" y="63.5" ></text>
+</g>
+<g >
+<title>ext4_file_read_iter (1,540,253,704 samples, 40.70%)</title><rect x="255.2" y="197" width="480.2" height="15.0" fill="rgb(244,180,43)" rx="2" ry="2" />
+<text  x="258.24" y="207.5" >ext4_file_read_iter</text>
+</g>
+<g >
+<title>nvme_queue_rq (92,710,113 samples, 2.45%)</title><rect x="359.5" y="69" width="28.9" height="15.0" fill="rgb(243,178,42)" rx="2" ry="2" />
+<text  x="362.51" y="79.5" >nv..</text>
+</g>
+<g >
+<title>bio_set_pages_dirty (73,067,025 samples, 1.93%)</title><rect x="600.2" y="133" width="22.8" height="15.0" fill="rgb(246,192,46)" rx="2" ry="2" />
+<text  x="603.21" y="143.5" >b..</text>
+</g>
+<g >
+<title>caching.ClockCache.releasePage (72,412,135 samples, 1.91%)</title><rect x="752.9" y="309" width="22.6" height="15.0" fill="rgb(213,40,9)" rx="2" ry="2" />
+<text  x="755.91" y="319.5" >c..</text>
+</g>
+<g >
+<title>all (3,784,858,108 samples, 100%)</title><rect x="10.0" y="405" width="1180.0" height="15.0" fill="rgb(213,39,9)" rx="2" ry="2" />
+<text  x="13.00" y="415.5" ></text>
+</g>
+<g >
+<title>nvme_submit_cmd (23,851,424 samples, 0.63%)</title><rect x="381.0" y="53" width="7.4" height="15.0" fill="rgb(253,223,53)" rx="2" ry="2" />
+<text  x="383.98" y="63.5" ></text>
+</g>
+<g >
+<title>__blk_mq_try_issue_directly (92,710,113 samples, 2.45%)</title><rect x="359.5" y="85" width="28.9" height="15.0" fill="rgb(254,226,54)" rx="2" ry="2" />
+<text  x="362.51" y="95.5" >__..</text>
+</g>
+<g >
+<title>up_read (32,972,267 samples, 0.87%)</title><rect x="725.2" y="181" width="10.2" height="15.0" fill="rgb(209,18,4)" rx="2" ry="2" />
+<text  x="728.16" y="191.5" ></text>
+</g>
+<g >
+<title>iomap_dio_rw (1,507,281,437 samples, 39.82%)</title><rect x="255.2" y="181" width="470.0" height="15.0" fill="rgb(240,161,38)" rx="2" ry="2" />
+<text  x="258.24" y="191.5" >iomap_dio_rw</text>
+</g>
+<g >
+<title>schedule_timeout (632,403,902 samples, 16.71%)</title><rect x="388.4" y="133" width="197.2" height="15.0" fill="rgb(234,137,32)" rx="2" ry="2" />
+<text  x="391.41" y="143.5" >schedule_timeout</text>
+</g>
+<g >
+<title>bio_associate_blkg_from_css (46,949,805 samples, 1.24%)</title><rect x="585.6" y="117" width="14.6" height="15.0" fill="rgb(225,94,22)" rx="2" ry="2" />
+<text  x="588.58" y="127.5" ></text>
+</g>
+<g >
+<title>ext4_set_iomap (28,082,911 samples, 0.74%)</title><rect x="706.1" y="117" width="8.8" height="15.0" fill="rgb(229,110,26)" rx="2" ry="2" />
+<text  x="709.13" y="127.5" ></text>
+</g>
+<g >
+<title>__mod_timer (216,020,655 samples, 5.71%)</title><rect x="388.4" y="117" width="67.4" height="15.0" fill="rgb(234,136,32)" rx="2" ry="2" />
+<text  x="391.41" y="127.5" >__mod_t..</text>
+</g>
+<g >
+<title>asm_exc_page_fault (190,596,122 samples, 5.04%)</title><rect x="1130.6" y="325" width="59.4" height="15.0" fill="rgb(225,93,22)" rx="2" ry="2" />
+<text  x="1133.58" y="335.5" >asm_ex..</text>
+</g>
+<g >
+<title>set_page_dirty_lock (73,067,025 samples, 1.93%)</title><rect x="600.2" y="117" width="22.8" height="15.0" fill="rgb(222,81,19)" rx="2" ry="2" />
+<text  x="603.21" y="127.5" >s..</text>
+</g>
+<g >
+<title>ext4_map_blocks (33,803,941 samples, 0.89%)</title><rect x="695.6" y="117" width="10.5" height="15.0" fill="rgb(247,196,46)" rx="2" ry="2" />
+<text  x="698.59" y="127.5" ></text>
+</g>
+<g >
+<title>kmem_cache_alloc_trace (32,961,123 samples, 0.87%)</title><rect x="714.9" y="149" width="10.3" height="15.0" fill="rgb(207,12,3)" rx="2" ry="2" />
+<text  x="717.88" y="159.5" ></text>
+</g>
+<g >
+<title>ksys_read (1,582,670,002 samples, 41.82%)</title><rect x="242.0" y="245" width="493.4" height="15.0" fill="rgb(229,113,27)" rx="2" ry="2" />
+<text  x="245.01" y="255.5" >ksys_read</text>
+</g>
+<g >
+<title>__submit_bio (232,846,391 samples, 6.15%)</title><rect x="623.0" y="85" width="72.6" height="15.0" fill="rgb(230,117,28)" rx="2" ry="2" />
+<text  x="625.99" y="95.5" >__submit..</text>
+</g>
+<g >
+<title>llseek (32,972,267 samples, 0.87%)</title><rect x="231.7" y="277" width="10.3" height="15.0" fill="rgb(229,111,26)" rx="2" ry="2" />
+<text  x="234.73" y="287.5" ></text>
+</g>
+<g >
+<title>iomap_dio_submit_bio (232,846,391 samples, 6.15%)</title><rect x="623.0" y="133" width="72.6" height="15.0" fill="rgb(239,159,38)" rx="2" ry="2" />
+<text  x="625.99" y="143.5" >iomap_di..</text>
+</g>
+<g >
+<title>caching.Frame.read (1,138,959,717 samples, 30.09%)</title><rect x="775.5" y="309" width="355.1" height="15.0" fill="rgb(254,226,54)" rx="2" ry="2" />
+<text  x="778.49" y="319.5" >caching.Frame.read</text>
+</g>
+<g >
+<title>__blk_mq_alloc_request (149,319,814 samples, 3.95%)</title><rect x="623.0" y="53" width="46.5" height="15.0" fill="rgb(241,166,39)" rx="2" ry="2" />
+<text  x="625.99" y="63.5" >__bl..</text>
+</g>
+<g >
+<title>native_write_msr (27,801,185 samples, 0.73%)</title><rect x="500.5" y="37" width="8.7" height="15.0" fill="rgb(237,151,36)" rx="2" ry="2" />
+<text  x="503.49" y="47.5" ></text>
+</g>
+<g >
+<title>blk_try_enter_queue (83,526,577 samples, 2.21%)</title><rect x="669.5" y="69" width="26.1" height="15.0" fill="rgb(235,139,33)" rx="2" ry="2" />
+<text  x="672.55" y="79.5" >b..</text>
+</g>
+<g >
+<title>dequeue_task_fair (143,484,667 samples, 3.79%)</title><rect x="455.8" y="85" width="44.7" height="15.0" fill="rgb(230,119,28)" rx="2" ry="2" />
+<text  x="458.76" y="95.5" >dequ..</text>
+</g>
+<g >
+<title>ext4_iomap_begin (61,886,852 samples, 1.64%)</title><rect x="695.6" y="133" width="19.3" height="15.0" fill="rgb(233,133,31)" rx="2" ry="2" />
+<text  x="698.59" y="143.5" ></text>
+</g>
+<g >
+<title>blk_mq_flush_plug_list (92,710,113 samples, 2.45%)</title><rect x="359.5" y="133" width="28.9" height="15.0" fill="rgb(215,46,11)" rx="2" ry="2" />
+<text  x="362.51" y="143.5" >bl..</text>
+</g>
+<g >
+<title>dma_map_page_attrs (68,858,689 samples, 1.82%)</title><rect x="359.5" y="53" width="21.5" height="15.0" fill="rgb(218,64,15)" rx="2" ry="2" />
+<text  x="362.51" y="63.5" >d..</text>
+</g>
+<g >
+<title>reweight_entity (59,849,023 samples, 1.58%)</title><rect x="466.3" y="53" width="18.7" height="15.0" fill="rgb(253,222,53)" rx="2" ry="2" />
+<text  x="469.30" y="63.5" ></text>
+</g>
+<g >
+<title>schedule (416,383,247 samples, 11.00%)</title><rect x="455.8" y="117" width="129.8" height="15.0" fill="rgb(254,229,54)" rx="2" ry="2" />
+<text  x="458.76" y="127.5" >schedule</text>
+</g>
+<g >
+<title>finish_task_switch.isra.0 (27,801,185 samples, 0.73%)</title><rect x="500.5" y="85" width="8.7" height="15.0" fill="rgb(246,189,45)" rx="2" ry="2" />
+<text  x="503.49" y="95.5" ></text>
+</g>
+<g >
+<title>__rseq_handle_notify_resume (56,042,486 samples, 1.48%)</title><rect x="735.4" y="213" width="17.5" height="15.0" fill="rgb(238,153,36)" rx="2" ry="2" />
+<text  x="738.44" y="223.5" ></text>
+</g>
+<g >
+<title>do_user_addr_fault (190,596,122 samples, 5.04%)</title><rect x="1130.6" y="293" width="59.4" height="15.0" fill="rgb(228,108,25)" rx="2" ry="2" />
+<text  x="1133.58" y="303.5" >do_use..</text>
+</g>
+<g >
+<title>iomap_iter (61,886,852 samples, 1.64%)</title><rect x="695.6" y="149" width="19.3" height="15.0" fill="rgb(233,132,31)" rx="2" ry="2" />
+<text  x="698.59" y="159.5" ></text>
+</g>
+<g >
+<title>caching.ClockCache.findFrameIdByPageId (72,412,135 samples, 1.91%)</title><rect x="752.9" y="293" width="22.6" height="15.0" fill="rgb(216,51,12)" rx="2" ry="2" />
+<text  x="755.91" y="303.5" >c..</text>
+</g>
+<g >
+<title>new_sync_read (1,540,253,704 samples, 40.70%)</title><rect x="255.2" y="213" width="480.2" height="15.0" fill="rgb(218,61,14)" rx="2" ry="2" />
+<text  x="258.24" y="223.5" >new_sync_read</text>
+</g>
+<g >
+<title>[unknown] (190,596,122 samples, 5.04%)</title><rect x="1130.6" y="373" width="59.4" height="15.0" fill="rgb(210,24,5)" rx="2" ry="2" />
+<text  x="1133.58" y="383.5" >[unkno..</text>
+</g>
+<g >
+<title>blk_mq_submit_bio (149,319,814 samples, 3.95%)</title><rect x="623.0" y="69" width="46.5" height="15.0" fill="rgb(224,89,21)" rx="2" ry="2" />
+<text  x="625.99" y="79.5" >blk_..</text>
+</g>
+<g >
+<title>[ld-linux-x86-64.so.2] (190,596,122 samples, 5.04%)</title><rect x="1130.6" y="341" width="59.4" height="15.0" fill="rgb(243,178,42)" rx="2" ry="2" />
+<text  x="1133.58" y="351.5" >[ld-li..</text>
+</g>
+<g >
+<title>[unknown] (190,596,122 samples, 5.04%)</title><rect x="1130.6" y="357" width="59.4" height="15.0" fill="rgb(210,24,5)" rx="2" ry="2" />
+<text  x="1133.58" y="367.5" >[unkno..</text>
+</g>
+<g >
+<title>blk_finish_plug (186,339,672 samples, 4.92%)</title><rect x="330.3" y="149" width="58.1" height="15.0" fill="rgb(231,119,28)" rx="2" ry="2" />
+<text  x="333.32" y="159.5" >blk_fi..</text>
+</g>
+<g >
+<title>__iomap_dio_rw (1,507,281,437 samples, 39.82%)</title><rect x="255.2" y="165" width="470.0" height="15.0" fill="rgb(212,35,8)" rx="2" ry="2" />
+<text  x="258.24" y="175.5" >__iomap_dio_rw</text>
+</g>
+<g >
+<title>read_whole_with (3,784,623,754 samples, 99.99%)</title><rect x="10.1" y="389" width="1179.9" height="15.0" fill="rgb(248,201,48)" rx="2" ry="2" />
+<text  x="13.07" y="399.5" >read_whole_with</text>
+</g>
+<g >
+<title>read (1,638,712,488 samples, 43.30%)</title><rect x="242.0" y="293" width="510.9" height="15.0" fill="rgb(252,216,51)" rx="2" ry="2" />
+<text  x="245.01" y="303.5" >read</text>
+</g>
+<g >
+<title>bio_associate_blkg (46,949,805 samples, 1.24%)</title><rect x="585.6" y="133" width="14.6" height="15.0" fill="rgb(244,183,43)" rx="2" ry="2" />
+<text  x="588.58" y="143.5" ></text>
+</g>
+<g >
+<title>psi_group_change (94,731,164 samples, 2.50%)</title><rect x="540.8" y="69" width="29.6" height="15.0" fill="rgb(226,101,24)" rx="2" ry="2" />
+<text  x="543.84" y="79.5" >ps..</text>
+</g>
+<g >
+<title>exc_page_fault (190,596,122 samples, 5.04%)</title><rect x="1130.6" y="309" width="59.4" height="15.0" fill="rgb(212,35,8)" rx="2" ry="2" />
+<text  x="1133.58" y="319.5" >exc_pa..</text>
+</g>
+<g >
+<title>submit_bio (232,846,391 samples, 6.15%)</title><rect x="623.0" y="117" width="72.6" height="15.0" fill="rgb(207,13,3)" rx="2" ry="2" />
+<text  x="625.99" y="127.5" >submit_bio</text>
+</g>
+<g >
+<title>filemap_map_pages (190,596,122 samples, 5.04%)</title><rect x="1130.6" y="245" width="59.4" height="15.0" fill="rgb(229,112,27)" rx="2" ry="2" />
+<text  x="1133.58" y="255.5" >filema..</text>
+</g>
+<g >
+<title>psi_task_switch (196,347,225 samples, 5.19%)</title><rect x="509.2" y="85" width="61.2" height="15.0" fill="rgb(230,118,28)" rx="2" ry="2" />
+<text  x="512.16" y="95.5" >psi_ta..</text>
+</g>
+<g >
+<title>entry_SYSCALL_64_after_hwframe (1,638,712,488 samples, 43.30%)</title><rect x="242.0" y="277" width="510.9" height="15.0" fill="rgb(218,63,15)" rx="2" ry="2" />
+<text  x="245.01" y="287.5" >entry_SYSCALL_64_after_hwframe</text>
+</g>
+<g >
+<title>ext4_sb_block_valid (33,803,941 samples, 0.89%)</title><rect x="695.6" y="85" width="10.5" height="15.0" fill="rgb(244,180,43)" rx="2" ry="2" />
+<text  x="698.59" y="95.5" ></text>
+</g>
+<g >
+<title>_raw_spin_lock_irqsave (42,795,814 samples, 1.13%)</title><rect x="442.4" y="85" width="13.4" height="15.0" fill="rgb(247,195,46)" rx="2" ry="2" />
+<text  x="445.42" y="95.5" ></text>
+</g>
+<g >
+<title>__handle_mm_fault (190,596,122 samples, 5.04%)</title><rect x="1130.6" y="261" width="59.4" height="15.0" fill="rgb(207,9,2)" rx="2" ry="2" />
+<text  x="1133.58" y="271.5" >__hand..</text>
+</g>
+<g >
+<title>caching.ClockCache.getPage (2,382,655,780 samples, 62.95%)</title><rect x="10.1" y="309" width="742.8" height="15.0" fill="rgb(207,12,2)" rx="2" ry="2" />
+<text  x="13.07" y="319.5" >caching.ClockCache.getPage</text>
+</g>
+<g >
+<title>__fsnotify_parent (42,416,298 samples, 1.12%)</title><rect x="242.0" y="213" width="13.2" height="15.0" fill="rgb(225,96,23)" rx="2" ry="2" />
+<text  x="245.01" y="223.5" ></text>
+</g>
+<g >
+<title>caching.ClockCache.readFromDisk (32,972,267 samples, 0.87%)</title><rect x="231.7" y="293" width="10.3" height="15.0" fill="rgb(213,37,8)" rx="2" ry="2" />
+<text  x="234.73" y="303.5" ></text>
+</g>
+<g >
+<title>vfs_read (1,582,670,002 samples, 41.82%)</title><rect x="242.0" y="229" width="493.4" height="15.0" fill="rgb(224,88,21)" rx="2" ry="2" />
+<text  x="245.01" y="239.5" >vfs_read</text>
+</g>
+<g >
+<title>asm_sysvec_apic_timer_interrupt (37,947,370 samples, 1.00%)</title><rect x="369.1" y="37" width="11.9" height="15.0" fill="rgb(232,127,30)" rx="2" ry="2" />
+<text  x="372.15" y="47.5" ></text>
+</g>
+<g >
+<title>blk_mq_sched_insert_requests (92,710,113 samples, 2.45%)</title><rect x="359.5" y="117" width="28.9" height="15.0" fill="rgb(217,59,14)" rx="2" ry="2" />
+<text  x="362.51" y="127.5" >bl..</text>
+</g>
+<g >
+<title>__intel_pmu_enable_all.isra.0 (27,801,185 samples, 0.73%)</title><rect x="500.5" y="53" width="8.7" height="15.0" fill="rgb(239,160,38)" rx="2" ry="2" />
+<text  x="503.49" y="63.5" ></text>
+</g>
+<g >
+<title>__schedule (416,383,247 samples, 11.00%)</title><rect x="455.8" y="101" width="129.8" height="15.0" fill="rgb(227,103,24)" rx="2" ry="2" />
+<text  x="458.76" y="111.5" >__schedule</text>
+</g>
+<g >
+<title>exit_to_user_mode_prepare (56,042,486 samples, 1.48%)</title><rect x="735.4" y="229" width="17.5" height="15.0" fill="rgb(228,108,25)" rx="2" ry="2" />
+<text  x="738.44" y="239.5" ></text>
+</g>
+<g >
+<title>main (3,594,027,632 samples, 94.96%)</title><rect x="10.1" y="357" width="1120.5" height="15.0" fill="rgb(243,179,42)" rx="2" ry="2" />
+<text  x="13.07" y="367.5" >main</text>
+</g>
+<g >
+<title>io_schedule_timeout (632,403,902 samples, 16.71%)</title><rect x="388.4" y="149" width="197.2" height="15.0" fill="rgb(225,95,22)" rx="2" ry="2" />
+<text  x="391.41" y="159.5" >io_schedule_timeout</text>
+</g>
+<g >
+<title>dio.readFromPointerBuffer (3,594,027,632 samples, 94.96%)</title><rect x="10.1" y="325" width="1120.5" height="15.0" fill="rgb(254,225,53)" rx="2" ry="2" />
+<text  x="13.07" y="335.5" >dio.readFromPointerBuffer</text>
+</g>
+<g >
+<title>__put_user_nocheck_8 (56,042,486 samples, 1.48%)</title><rect x="735.4" y="197" width="17.5" height="15.0" fill="rgb(244,183,43)" rx="2" ry="2" />
+<text  x="738.44" y="207.5" ></text>
+</g>
+<g >
+<title>__perf_event_task_sched_in (27,801,185 samples, 0.73%)</title><rect x="500.5" y="69" width="8.7" height="15.0" fill="rgb(231,121,29)" rx="2" ry="2" />
+<text  x="503.49" y="79.5" ></text>
+</g>
+<g >
+<title>lab2_read (3,594,027,632 samples, 94.96%)</title><rect x="10.1" y="341" width="1120.5" height="15.0" fill="rgb(208,13,3)" rx="2" ry="2" />
+<text  x="13.07" y="351.5" >lab2_read</text>
+</g>
+<g >
+<title>[libc.so.6] (3,594,027,632 samples, 94.96%)</title><rect x="10.1" y="373" width="1120.5" height="15.0" fill="rgb(223,84,20)" rx="2" ry="2" />
+<text  x="13.07" y="383.5" >[libc.so.6]</text>
+</g>
+<g >
+<title>do_syscall_64 (1,638,712,488 samples, 43.30%)</title><rect x="242.0" y="261" width="510.9" height="15.0" fill="rgb(209,20,4)" rx="2" ry="2" />
+<text  x="245.01" y="271.5" >do_syscall_64</text>
+</g>
+</g>
+</svg>

@@ -463,7 +463,7 @@ export LD_LIBRARY_PATH=zig-out/lib/ # путь до нашей shared-либы
 
 ```bash
 ❯ time ./read_500_with_cache.elf samples/big.txt
-./read_500_with_cache.elf samples/big.txt  1.18s user 0.00s system 99% cpu 1.192 total
+./read_500_with_cache.elf samples/big.txt  1.18s user 0.00s system 99% cpu 1.191 total
 ```
 
 ```bash
@@ -502,33 +502,34 @@ export LD_LIBRARY_PATH=zig-out/lib/ # путь до нашей shared-либы
 
 ```bash
 ❯ time ./read_whole_with_cache.elf samples/big.txt
-./read_whole_with_cache.elf samples/big.txt  0.27s user 0.00s system 89% cpu 0.308 total
+./read_whole_with_cache.elf samples/big.txt  1.55s user 0.42s system 47% cpu 4.191 total
 ```
 
 ```bash
 ❯ strace -c ./read_whole_with_cache.elf samples/big.txt
 % time     seconds  usecs/call     calls    errors syscall
 ------ ----------- ----------- --------- --------- ----------------
- 95.28    0.005517           2      2050           read
-  1.83    0.000106         106         1           execve
-  0.93    0.000054           4        13           mmap
-  0.62    0.000036           3        11         7 openat
-  0.28    0.000016           2         6           brk
-  0.26    0.000015           3         4           mprotect
-  0.14    0.000008           8         1           munmap
-  0.14    0.000008           2         3           newfstatat
-  0.10    0.000006           6         1         1 access
-  0.09    0.000005           1         4           close
-  0.07    0.000004           2         2           pread64
-  0.07    0.000004           2         2         1 arch_prctl
-  0.05    0.000003           3         1           getcwd
-  0.03    0.000002           2         1           set_tid_address
-  0.03    0.000002           2         1           prlimit64
-  0.03    0.000002           2         1           getrandom
-  0.02    0.000001           1         1           set_robust_list
-  0.02    0.000001           1         1           rseq
+ 99.98    0.245817           1    204802           read
+  0.02    0.000052           0        99           lseek
+  0.00    0.000008           1         5           brk
+  0.00    0.000001           0         4           close
+  0.00    0.000000           0        13           mmap
+  0.00    0.000000           0         4           mprotect
+  0.00    0.000000           0         1           munmap
+  0.00    0.000000           0         2           pread64
+  0.00    0.000000           0         1         1 access
+  0.00    0.000000           0         1           execve
+  0.00    0.000000           0         1           getcwd
+  0.00    0.000000           0         2         1 arch_prctl
+  0.00    0.000000           0         1           set_tid_address
+  0.00    0.000000           0        11         7 openat
+  0.00    0.000000           0         3           newfstatat
+  0.00    0.000000           0         1           set_robust_list
+  0.00    0.000000           0         1           prlimit64
+  0.00    0.000000           0         1           getrandom
+  0.00    0.000000           0         1           rseq
 ------ ----------- ----------- --------- --------- ----------------
-100.00    0.005790           2      2104         9 total
+100.00    0.245878           1    204954         9 total
 ```
 
 ```bash
@@ -536,3 +537,5 @@ export LD_LIBRARY_PATH=zig-out/lib/ # путь до нашей shared-либы
 ```
 
 ![read-whole-hashmap](result/read-whole-hashmap.svg)
+
+Оптимизация не сработала - кэш довольно маленький, случился оверхед.
