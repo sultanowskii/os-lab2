@@ -219,11 +219,12 @@ pub const ClockCache = struct {
                 const read_result = try self.readFromDisk(page_id, current.frame.?.data);
                 current.frame.?.content_size = @intCast(read_result);
 
+                _ = self.pages_frames.remove(current.page_id);
+                try self.pages_frames.put(page_id, self.clock_hand);
                 current.page_id = page_id;
                 current.dirty = false;
                 current.pin_count = 1;
                 current.chance = true;
-                try self.pages_frames.put(current.page_id, self.clock_hand);
 
                 result = current.frame;
             } else if (current.pin_count == 0 and current.chance) {

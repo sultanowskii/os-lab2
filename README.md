@@ -126,11 +126,13 @@ pub export fn lab2_lseek(fd: c_int, pos: u64) size_t {
 
 ## Сравнение
 
+Размер кэша выставим в 32 блока.
+
 ```bash
 ❯ LD_LIBRARY_PATH=zig-out/lib/
 ```
 
-## Чтение большого файла целиком (100 раз, 1МБ)
+### Чтение большого файла целиком (100 раз, 1МБ)
 
 Изначальное предположение - победа варианта без кэша с большим отрывом по времени и кол-ву системных вызовов. Дело в размере кэша - 32 фрейма по 512 байт каждый, хочешь - не хочешь, а вытеснение будет происходить, при том очень часто. В случае же простого read ситуация проще - прочитать разом весь файл за один вызов.
 
@@ -192,7 +194,7 @@ pub export fn lab2_lseek(fd: c_int, pos: u64) size_t {
 
 Предположение подтвердилось - вариант с кэшом проиграл по времени исполнения и кол-ву системных вызовов. Как и предполагалось, от кэша нет большого смысла, в том случае, если вытеснение происходит слишком часто. Как вариант - можно увеличить размер кэша и ситуация улучшится.
 
-## Чтение одной и той же части (500 байт) большого (1МБ) файла (1млн. раз)
+### Чтение одной и той же части (500 байт) большого (1МБ) файла (1млн. раз)
 
 Изначальное предположение - победа/ничья кэша. В этот раз общий объем читаемых данных спокойно укладывается в кэш, а значит, он принесет пользу.
 
@@ -261,3 +263,276 @@ pub export fn lab2_lseek(fd: c_int, pos: u64) size_t {
 Таким образом, кэш - не всемогущая волшебная палочка, и он подходит далеко не под все сценарии. Однако, в специфичных случаях использование кэширования может привести к росту производительности. Помимо этого, важно так же понимать контекст, в котором он используется - для выбора правильного вида кэша (например, по политике вытеснения) - иначе можно споткнуться о неэффективное использование кэша.
 
 В общем случае Direct IO не приносит большой пользы и может лишь усложнить систему - поэтому его использование нужно оправдывать для конкретных случаев. Тем не менее, в определенных сценариях (например, когда производится частый доступ к определенной части файла), кэш может сыграть важную роль в повышении производительности - поэтому Direct IO и кастомная буферизация используются в СУБД, СХД и схожих областях - где данные довольно однородны, "делимы" на чанки и со стороны разрабатываемой системы можно делать суждения о том, какие операции над какими частями каких файлов производятся в определенных случаях.
+
+## Анализ производительности и оптимизации
+
+Подготовим окружение:
+
+```bash
+sudo sysctl kernel.perf_event_paranoid=-1 # позволяем пользователям пользоваться всеми фичами perf
+sudo sysctl kernel.kptr_restrict=0 # перестаем скрывать адреса ядра в procfs
+
+export LD_LIBRARY_PATH=zig-out/lib/ # путь до нашей shared-либы
+```
+
+Размер кэша установим в 512.
+
+### Базовый вид
+
+### read-500
+
+```bash
+❯ time ./read_500_with_cache.elf samples/big.txt
+./read_500_with_cache.elf samples/big.txt  1.25s user 0.00s system 99% cpu 1.258 total
+```
+
+```bash
+❯ strace -c ./read_500_with_cache.elf samples/big.txt
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ----------------
+  0.00    0.000000           0         3           read
+  0.00    0.000000           0         4           close
+  0.00    0.000000           0         1           lseek
+  0.00    0.000000           0        13           mmap
+  0.00    0.000000           0         4           mprotect
+  0.00    0.000000           0         1           munmap
+  0.00    0.000000           0         3           brk
+  0.00    0.000000           0         2           pread64
+  0.00    0.000000           0         1         1 access
+  0.00    0.000000           0         1           execve
+  0.00    0.000000           0         1           getcwd
+  0.00    0.000000           0         2         1 arch_prctl
+  0.00    0.000000           0         1           set_tid_address
+  0.00    0.000000           0        11         7 openat
+  0.00    0.000000           0         3           newfstatat
+  0.00    0.000000           0         1           set_robust_list
+  0.00    0.000000           0         1           prlimit64
+  0.00    0.000000           0         1           getrandom
+  0.00    0.000000           0         1           rseq
+------ ----------- ----------- --------- --------- ----------------
+100.00    0.000000           0        55         9 total
+```
+
+```bash
+❯ ./scripts/flamegraph.bash ext/FlameGraph result/read-500-basic.svg ./read_500_with_cache.elf samples/big.txt
+```
+
+![read-500-basic](result/read-500-basic.svg)
+
+### read-whole
+
+```bash
+❯ time ./read_whole_with_cache.elf samples/big.txt
+./read_whole_with_cache.elf samples/big.txt  0.59s user 0.44s system 31% cpu 3.248 total
+```
+
+```bash
+❯ strace -c ./read_whole_with_cache.elf samples/big.txt
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ----------------
+ 74.04    0.508620           2    204802           read
+ 25.96    0.178353           0    204800           lseek
+  0.00    0.000007           1         5           brk
+  0.00    0.000002           0         4           close
+  0.00    0.000000           0        13           mmap
+  0.00    0.000000           0         4           mprotect
+  0.00    0.000000           0         1           munmap
+  0.00    0.000000           0         2           pread64
+  0.00    0.000000           0         1         1 access
+  0.00    0.000000           0         1           execve
+  0.00    0.000000           0         1           getcwd
+  0.00    0.000000           0         2         1 arch_prctl
+  0.00    0.000000           0         1           set_tid_address
+  0.00    0.000000           0        11         7 openat
+  0.00    0.000000           0         3           newfstatat
+  0.00    0.000000           0         1           set_robust_list
+  0.00    0.000000           0         1           prlimit64
+  0.00    0.000000           0         1           getrandom
+  0.00    0.000000           0         1           rseq
+------ ----------- ----------- --------- --------- ----------------
+100.00    0.686982           1    409655         9 total
+```
+
+```bash
+❯ ./scripts/flamegraph.bash ext/FlameGraph result/read-whole-basic.svg ./read_whole_with_cache.elf samples/big.txt
+```
+
+![read-whole-basic](result/read-whole-basic.svg)
+
+## Оптимизация lseek
+
+Как видно, даже с наличием кэша, часто дергается системный вызов `lseek`. Введем в кэш свой курсор, будем его поддерживать и, если необходимо сменить позицию в файле, проверять, а не находимся ли мы уже на этой позиции.
+
+Не забудем перекомпилить после изменений:
+
+```bash
+❯ zig build
+❯ make read-showcase
+```
+
+Для отката изменений достаточно закомментировать все использования поля `cursor` в `ClockCache`.
+
+### read-500
+
+```bash
+❯ time ./read_500_with_cache.elf samples/big.txt
+./read_500_with_cache.elf samples/big.txt  1.17s user 0.00s system 99% cpu 1.181 total
+```
+
+```bash
+❯ strace -c ./read_500_with_cache.elf samples/big.txt
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ----------------
+  0.00    0.000000           0         3           read
+  0.00    0.000000           0         4           close
+  0.00    0.000000           0        13           mmap
+  0.00    0.000000           0         4           mprotect
+  0.00    0.000000           0         1           munmap
+  0.00    0.000000           0         3           brk
+  0.00    0.000000           0         2           pread64
+  0.00    0.000000           0         1         1 access
+  0.00    0.000000           0         1           execve
+  0.00    0.000000           0         1           getcwd
+  0.00    0.000000           0         2         1 arch_prctl
+  0.00    0.000000           0         1           set_tid_address
+  0.00    0.000000           0        11         7 openat
+  0.00    0.000000           0         3           newfstatat
+  0.00    0.000000           0         1           set_robust_list
+  0.00    0.000000           0         1           prlimit64
+  0.00    0.000000           0         1           getrandom
+  0.00    0.000000           0         1           rseq
+------ ----------- ----------- --------- --------- ----------------
+100.00    0.000000           0        54         9 total
+```
+
+```bash
+❯ ./scripts/flamegraph.bash ext/FlameGraph result/read-500-lseek-optimized.svg ./read_500_with_cache.elf samples/big.txt
+```
+
+![read-500-lseek-optimized](result/read-500-lseek-optimized.svg)
+
+### read-whole
+
+```bash
+❯ time ./read_whole_with_cache.elf samples/big.txt
+./read_whole_with_cache.elf samples/big.txt  0.47s user 0.48s system 30% cpu 3.172 total
+```
+
+```bash
+❯ strace -c ./read_whole_with_cache.elf samples/big.txt
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ----------------
+ 99.97    0.505419           2    204802           read
+  0.02    0.000114           1        99           lseek
+  0.00    0.000013           2         5           brk
+  0.00    0.000003           0         4           close
+  0.00    0.000000           0        13           mmap
+  0.00    0.000000           0         4           mprotect
+  0.00    0.000000           0         1           munmap
+  0.00    0.000000           0         2           pread64
+  0.00    0.000000           0         1         1 access
+  0.00    0.000000           0         1           execve
+  0.00    0.000000           0         1           getcwd
+  0.00    0.000000           0         2         1 arch_prctl
+  0.00    0.000000           0         1           set_tid_address
+  0.00    0.000000           0        11         7 openat
+  0.00    0.000000           0         3           newfstatat
+  0.00    0.000000           0         1           set_robust_list
+  0.00    0.000000           0         1           prlimit64
+  0.00    0.000000           0         1           getrandom
+  0.00    0.000000           0         1           rseq
+------ ----------- ----------- --------- --------- ----------------
+100.00    0.505549           2    204954         9 total
+```
+
+```bash
+❯ ./scripts/flamegraph.bash ext/FlameGraph result/read-whole-lseek-optimized.svg ./read_whole_with_cache.elf samples/big.txt
+```
+
+![read-whole-lseek-optimized](result/read-whole-lseek-optimized.svg)
+
+Пусть и небольшой, но прирост в производительности заметен.
+
+Сокращение кол-ва lseek не привело к сильному сокращению `sys` - сыграло роль, что системное кэширование и оптимизации никто не отменял :)
+
+## Оптимизация ассоциации page_id - frame_id через hashmap
+
+Вместо наивного поиска проходом по массиву frame_infos, заведем мапу и будем поддерживать ассоциацию там, что будет играть тем большую роль в повышении производительности, чем больше будет размер кэша.
+
+### read-500
+
+```bash
+❯ time ./read_500_with_cache.elf samples/big.txt
+./read_500_with_cache.elf samples/big.txt  1.18s user 0.00s system 99% cpu 1.192 total
+```
+
+```bash
+❯ strace -c ./read_500_with_cache.elf samples/big.txt
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ----------------
+  0.00    0.000000           0         3           read
+  0.00    0.000000           0         4           close
+  0.00    0.000000           0        13           mmap
+  0.00    0.000000           0         4           mprotect
+  0.00    0.000000           0         1           munmap
+  0.00    0.000000           0         3           brk
+  0.00    0.000000           0         2           pread64
+  0.00    0.000000           0         1         1 access
+  0.00    0.000000           0         1           execve
+  0.00    0.000000           0         1           getcwd
+  0.00    0.000000           0         2         1 arch_prctl
+  0.00    0.000000           0         1           set_tid_address
+  0.00    0.000000           0        11         7 openat
+  0.00    0.000000           0         3           newfstatat
+  0.00    0.000000           0         1           set_robust_list
+  0.00    0.000000           0         1           prlimit64
+  0.00    0.000000           0         1           getrandom
+  0.00    0.000000           0         1           rseq
+------ ----------- ----------- --------- --------- ----------------
+100.00    0.000000           0        54         9 total
+```
+
+```bash
+❯ ./scripts/flamegraph.bash ext/FlameGraph result/read-500-hashmap.svg ./read_500_with_cache.elf samples/big.txt
+```
+
+![read-500-hashmap](result/read-500-hashmap.svg)
+
+### read-whole
+
+```bash
+❯ time ./read_whole_with_cache.elf samples/big.txt
+./read_whole_with_cache.elf samples/big.txt  0.27s user 0.00s system 89% cpu 0.308 total
+```
+
+```bash
+❯ strace -c ./read_whole_with_cache.elf samples/big.txt
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ----------------
+ 95.28    0.005517           2      2050           read
+  1.83    0.000106         106         1           execve
+  0.93    0.000054           4        13           mmap
+  0.62    0.000036           3        11         7 openat
+  0.28    0.000016           2         6           brk
+  0.26    0.000015           3         4           mprotect
+  0.14    0.000008           8         1           munmap
+  0.14    0.000008           2         3           newfstatat
+  0.10    0.000006           6         1         1 access
+  0.09    0.000005           1         4           close
+  0.07    0.000004           2         2           pread64
+  0.07    0.000004           2         2         1 arch_prctl
+  0.05    0.000003           3         1           getcwd
+  0.03    0.000002           2         1           set_tid_address
+  0.03    0.000002           2         1           prlimit64
+  0.03    0.000002           2         1           getrandom
+  0.02    0.000001           1         1           set_robust_list
+  0.02    0.000001           1         1           rseq
+------ ----------- ----------- --------- --------- ----------------
+100.00    0.005790           2      2104         9 total
+```
+
+```bash
+❯ ./scripts/flamegraph.bash ext/FlameGraph result/read-whole-hashmap.svg ./read_whole_with_cache.elf samples/big.txt
+```
+
+![read-whole-hashmap](result/read-whole-hashmap.svg)
