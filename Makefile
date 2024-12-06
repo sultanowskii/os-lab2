@@ -6,19 +6,19 @@ clean:
 	rm -rf *.a *.o *.so *.elf
 
 read_whole_with_cache.elf: src/showcase/read_whole_with_cache.c
-	gcc $^ -Lzig-out/lib -ldio -o $@
+	$(CC) $^ -Lzig-out/lib -ldio -o $@
 
 read_whole_without_cache.elf: src/showcase/read_whole_without_cache.c
-	gcc $^ -o $@
+	$(CC) $^ -o $@
 
 .PHONY: read-whole-showcase
 read-whole-showcase: read_whole_with_cache.elf read_whole_without_cache.elf
 
 read_500_with_cache.elf: src/showcase/read_500_with_cache.c
-	gcc $^ -Lzig-out/lib -ldio -o $@
+	$(CC) $^ -Lzig-out/lib -ldio -o $@
 
 read_500_without_cache.elf: src/showcase/read_500_without_cache.c
-	gcc $^ -o $@
+	$(CC) $^ -o $@
 
 .PHONY: read-500-showcase
 read-500-showcase: read_500_with_cache.elf read_500_without_cache.elf
@@ -39,11 +39,11 @@ EXAMPLE_LIB_LOCATION=.
 .PHONY: example-lib
 example-lib: src/example/example.zig
 	zig build-lib -O ReleaseFast --name ${EXAMPLE_LIB_NAME} -fPIC -fcompiler-rt -lc ${EXAMPLE_LIB_SRC}
-	gcc ${EXAMPLE_LIB_LIB}.a.o -shared -o ${EXAMPLE_LIB_SO}
+	$(CC) ${EXAMPLE_LIB_LIB}.a.o -shared -o ${EXAMPLE_LIB_SO}
 
 .PHONY: example-bin
 example-bin: ${EXAMPLE_LIB_SO} ${EXAMPLE_EXE_SRC} example-lib
-	gcc ${EXAMPLE_EXE_SRC} -L${EXAMPLE_LIB_LOCATION} -l${EXAMPLE_LIB_NAME} -o ${EXAMPLE_EXE_PATH}
+	$(CC) ${EXAMPLE_EXE_SRC} -L${EXAMPLE_LIB_LOCATION} -l${EXAMPLE_LIB_NAME} -o ${EXAMPLE_EXE_PATH}
 
 .PHONY: example
 example: example-lib example-bin
